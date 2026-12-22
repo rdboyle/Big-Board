@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Tides map: drifting water across the whole map shows where the tide is moving water, toward rising coasts and away from falling ones
+- Sports screen: larger text, and a whole-game win probability chart (from ESPN's play-by-play) in the box score, live and final
+
 ## 0.2.0
 
 - Score ticker along the bottom during live games, and a box score on the sports screen (line score, win probability, leaders, team stats); last result between games

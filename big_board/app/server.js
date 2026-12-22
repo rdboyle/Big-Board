@@ -685,12 +685,36 @@ function summarize(j, sportName, espnPath) {
   const su = tStats(usC.team.id), sh = tStats(themC.team.id);
   let labels = want.filter((l) => su.has(l)); if (!labels.length) labels = [...su.keys()].slice(0, 5);
   const wp = (j.winprobability || []).slice(-1)[0], usHome = usC.homeAway === 'home';
+  // The whole game's win probability, placed by game time: each play's period and clock give how far into the game it came.
+  // Sports without a clock (baseball, softball) are spaced by play instead.
+  const plays = new Map();
+  for (const p of j.plays || []) plays.set(String(p.id), p);
+  for (const d of [...(((j.drives || {}).previous) || []), ...(j.drives && j.drives.current ? [j.drives.current] : [])]) for (const p of d.plays || []) plays.set(String(p.id), p);
+  const secs = (c) => { const m = String((c && c.displayValue) || '').match(/^(\d+):(\d+)/); return m ? +m[1] * 60 + +m[2] : null; };
+  const wps = (j.winprobability || []).map((w) => { const p = plays.get(String(w.playId)); return { pct: usHome ? w.homeWinPercentage : 1 - w.homeWinPercentage - (w.tiePercentage || 0), per: p && p.period ? p.period.number : null, clk: p ? secs(p.clock) : null }; });
+  let wpSeries = null, wpPeriods = [];
+  if (wps.length > 1) {
+    const len = new Map(); // each period's length: the most time its clock showed
+    for (const w of wps) if (w.per != null && w.clk != null) len.set(w.per, Math.max(len.get(w.per) || 0, w.clk));
+    const timed = wps.filter((w) => w.per != null && w.clk != null).length > wps.length * 0.8 && [...len.values()].every((v) => v > 0);
+    let xs;
+    if (timed) {
+      const pers = [...len.keys()].sort((a, b) => a - b), start = new Map(); let acc = 0;
+      for (const n of pers) { start.set(n, acc); acc += len.get(n); }
+      let last = 0; xs = wps.map((w) => (last = w.per != null && w.clk != null ? (start.get(w.per) + len.get(w.per) - w.clk) / acc : last));
+      wpPeriods = pers.slice(1).map((n) => +(start.get(n) / acc).toFixed(4));
+    } else xs = wps.map((w, i) => i / (wps.length - 1));
+    const step = Math.max(1, Math.ceil(wps.length / 240)); wpSeries = [];
+    for (let i = 0; i < wps.length; i += step) wpSeries.push([+xs[i].toFixed(4), Math.round(wps[i].pct * 1000) / 10]);
+    const L = wps.length - 1; if ((L % step) !== 0) wpSeries.push([+xs[L].toFixed(4), Math.round(wps[L].pct * 1000) / 10]);
+  }
   return {
     id: j.header.id, sport: sportName, state: st.state, detail: st.shortDetail || st.detail, completed: !!st.completed, date: c.date,
     us: side(usC), them: side(themC), home: usHome, neutral: !!c.neutralSite, venue: (j.gameInfo && j.gameInfo.venue && j.gameInfo.venue.fullName) || null,
     leaders: { us: lead(usC.team.id), them: lead(themC.team.id) },
     stats: labels.map((l) => ({ label: l, us: su.get(l) ?? '–', them: sh.get(l) ?? '–' })),
     winPct: wp ? Math.round(100 * (usHome ? wp.homeWinPercentage : 1 - wp.homeWinPercentage - (wp.tiePercentage || 0))) : null,
+    wpSeries, wpPeriods,
     situation: (j.situation && (j.situation.downDistanceText || j.situation.shortDownDistanceText)) || null,
   };
 }
@@ -731,7 +755,7 @@ async function games() {
 // built from the most recent real games.
 async function gamesMock(kind) {
   const g = await games(); if (!g.last) return g;
-  const fake = (x, detail, us, them, wp, sit) => ({ ...x, state: 'in', completed: false, detail, us: { ...x.us, score: String(us) }, them: { ...x.them, score: String(them) }, winPct: wp, situation: sit || null, mock: true });
+  const fake = (x, detail, us, them, wp, sit) => ({ ...x, state: 'in', completed: false, detail, us: { ...x.us, score: String(us) }, them: { ...x.them, score: String(them) }, winPct: wp, situation: sit || null, mock: true, wpSeries: x.wpSeries ? x.wpSeries.filter((q) => q[0] <= 0.78) : null });
   const live = [fake(g.last, '6:12 - 2nd Half', 58, 61, 38)];
   if (kind === 'live2') {
     const other = (CFG.sportsFollow || []).map((f) => ({ name: f.name, espn: f.espn || ESPN[f.name.toLowerCase()] })).find((f) => f.espn && f.name !== g.last.sport && f.espn.startsWith('football'));

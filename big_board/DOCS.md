@@ -49,7 +49,7 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 
 **Home tide station:** the one shown on the home screen. Blank picks the nearest.
 
-**Flow:** each station shows how fast the water is rising or falling. Arrows on the map show NOAA's predicted current at inlets and passes, teal coming in and orange going out, longer and faster the stronger it runs. Up to six passes inside the map are picked automatically; list **Tidal current stations** (such as `ACT8716`) to choose them yourself.
+**Flow:** each station shows how fast the water is rising or falling. Drifting water across the map shows the big picture, worked out from the predictions: water heads toward stations that are rising and away from ones that are falling, the nearest counting most. It is an illustration, not a measured current. Arrows on the map show NOAA's predicted current at inlets and passes, teal coming in and orange going out, longer and faster the stronger it runs. Up to six passes inside the map are picked automatically; list **Tidal current stations** (such as `ACT8716`) to choose them yourself.
 
 ### Lake or river
 

@@ -64,7 +64,7 @@ body.t-christmas{--bg:#0f2a1d;--ink:#f6efe0;--mut:#b8c4b4;--tile:#163726;--line:
 #s-wx2.on{display:grid;grid-template-columns:3fr 2fr;grid-template-rows:repeat(2,minmax(0,1fr));gap:24px}
 #s-today.on{display:flex}
 
-.homechip{display:inline-block;background:var(--team,#2f4a6d);color:#f3e2b8;font-family:var(--disp);font-size:17px;font-weight:600;letter-spacing:.12em;padding:1px 8px;border-radius:4px;margin-right:10px;vertical-align:2px}
+.homechip{display:inline-block;background:var(--team,#2f4a6d);color:#f3e2b8;font-family:var(--disp);font-size:21px;font-weight:600;letter-spacing:.12em;padding:1px 9px;border-radius:4px;margin-right:10px;vertical-align:2px}
 #glass{position:absolute;right:40px;bottom:15px;width:300px;height:8px;border-radius:4px;background:var(--bar);overflow:hidden}
 #glass i{display:block;height:100%;margin-left:auto;background:var(--acc);border-radius:4px;transition:width 1s linear}
 #glass.held i{background:var(--mut)}
