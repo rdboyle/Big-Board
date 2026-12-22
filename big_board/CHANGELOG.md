@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- New-plane screen stays up 20 seconds by default (was 30)
+
 ## 0.2.3
 
 - New setting: Plane alert seconds, how long the new-plane screen stays up (0 turns it off)

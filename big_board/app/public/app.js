@@ -10,7 +10,7 @@ let SCREENS = ALL_SCREENS;
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
 // The rotation timer counts down only while its screen is actually showing, so a plane alert or a pause holds it.
-let ALERT_MS = 30000; // how long a new-plane alert stays up: alertSeconds in settings, 0 for no takeover
+let ALERT_MS = 20000; // how long a new-plane alert stays up: alertSeconds in settings, 0 for no takeover
 let remaining = 0, flipTotal = 1, lastTick = Date.now(), bumped = false;
 
 const time = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

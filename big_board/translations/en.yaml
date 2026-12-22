@@ -42,7 +42,7 @@ configuration:
     description: A plane entering this distance takes over the screen.
   alert_seconds:
     name: Plane alert seconds
-    description: How long the new-plane screen stays up. Default 30; 0 turns the takeover off.
+    description: How long the new-plane screen stays up. Default 20; 0 turns the takeover off.
   tide_stations:
     name: Tide stations
     description: NOAA station numbers from tidesandcurrents.noaa.gov, such as 8729840. Adds the Tides screen.

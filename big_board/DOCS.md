@@ -42,7 +42,7 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 - **ADS-B receiver:** if you run your own receiver (PiAware, readsb, tar1090, ultrafeeder), the address of its `aircraft.json`, such as `http://192.168.1.50:8080/data/aircraft.json`. It is tried first.
 - **Use public plane networks:** on by default. Planes come from adsb.fi, or adsb.lol if adsb.fi doesn't answer. Personal use only.
 - **Alert ring:** a plane entering this many miles takes over the screen.
-- **Plane alert seconds:** how long that screen stays up. Default 30; `0` turns the takeover off (planes still show on the maps).
+- **Plane alert seconds:** how long that screen stays up. Default 20; `0` turns the takeover off (planes still show on the maps).
 
 ### Tides
 
