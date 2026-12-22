@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Big Board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;700&family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600&family=EB+Garamond:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Oswald:wght@400;600&family=Playfair+Display:wght@500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <header>
+    <div class="left"><h1 class="num" id="clock">--:--</h1><div class="stack"><div class="mut" id="date"></div><div class="mut" id="world"></div></div></div>
+    <nav id="nav"></nav>
+  </header>
+  <main id="screens">
+    <section id="s-home" class="screen grid">
+      <div class="tile c4" id="t-now"></div>
+      <div class="tile c5 flush" id="t-planes"></div>
+      <div class="tile c3" id="t-moon"></div>
+      <div class="tile c5" id="t-week"></div>
+      <div class="tile c4" id="t-else"></div>
+      <div class="tile c3" id="t-lake"></div>
+    </section>
+    <section id="s-planes" class="screen"></section>
+    <section id="s-cats" class="screen split"><div class="map" id="m-cats"><img class="base dim" src="img/base-us" alt=""><img class="base" src="uslines.svg" alt=""><canvas id="cv-cats" width="1480" height="800"></canvas></div><aside id="a-cats"></aside></section>
+    <section id="s-radar" class="screen split"><div class="map"><img class="base dim" src="img/base-us" alt=""><img class="base" id="radar-img" alt=""><img class="base" src="uslines.svg" alt=""><div id="radar-home" class="pin"></div></div><aside id="a-radar"></aside></section>
+    <section id="s-tides" class="screen split"><div class="map gulf" id="m-tides"><img class="base dim" src="img/base-tides" alt=""></div><aside id="a-tides"></aside></section>
+    <section id="s-lake" class="screen split"><div class="map panel" id="m-lake"></div><aside id="a-lake"></aside></section>
+    <section id="s-wx" class="screen split"><div class="map panel" id="m-wx"></div><aside id="a-wx"></aside></section>
+    <section id="s-wx2" class="screen"></section>
+    <section id="s-today" class="screen"></section>
+    <section id="s-sports" class="screen"></section>
+    <section id="s-alert" class="screen"></section>
+  </main>
+  <div id="glass" aria-hidden="true"><i></i></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

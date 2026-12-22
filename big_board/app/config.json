@@ -1,0 +1,43 @@
+{
+  "port": 8787,
+  "rotateSeconds": 45,
+  "home": {
+    "name": "",
+    "lat": null,
+    "lon": null,
+    "station": ""
+  },
+  "worldClock": [
+    {
+      "name": "UTC",
+      "tz": "UTC"
+    }
+  ],
+  "weatherlink": {
+    "apiKey": "",
+    "apiSecret": "",
+    "stationId": ""
+  },
+  "climateStation": "",
+  "elsewhere": [],
+  "adsb": {
+    "url": "",
+    "networks": [
+      "https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}",
+      "https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}"
+    ],
+    "networkSeconds": 5,
+    "ringMiles": 10,
+    "mapMiles": 16.13
+  },
+  "tideStations": [],
+  "homeTideStation": "",
+  "lake": null,
+  "sportsFeed": "",
+  "sportsTeamName": "",
+  "sportsShortName": "",
+  "sportsTeamId": "",
+  "sportsHomeCity": "",
+  "sportsColor": "",
+  "sportsFollow": []
+}

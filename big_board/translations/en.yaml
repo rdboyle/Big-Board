@@ -1,0 +1,79 @@
+configuration:
+  home_name:
+    name: Home name
+    description: Shown on the board. Leave blank to use your Home Assistant location's name.
+  latitude:
+    name: Latitude
+    description: Leave blank to use your Home Assistant home location.
+  longitude:
+    name: Longitude
+    description: Leave blank to use your Home Assistant home location.
+  airport:
+    name: Airport
+    description: Four-letter code of the airport whose weather report you want, such as KDEN. Leave blank for the nearest one.
+  rotate_seconds:
+    name: Default seconds per screen
+    description: How long each screen shows before the next, unless it has its own time below. Home gets twice this unless you set it.
+  screen_times:
+    name: Screen times
+    description: Give any screen its own time in seconds. 0 takes it out of the rotation. Screens are home, planes, metars, radar, tides, today, month, water_wind, lake and sports.
+  weatherlink_api_key:
+    name: WeatherLink API key
+    description: From weatherlink.com, Account, Generate v2 Key. Adds your own Davis station and the Today, Month and Water + wind screens.
+  weatherlink_api_secret:
+    name: WeatherLink API secret
+  weatherlink_station_id:
+    name: WeatherLink station ID
+    description: Leave blank to use the first station on your account.
+  climate_station:
+    name: Climate records station
+    description: Station used for "how unusual is today" (record highs and lows). Leave blank to use your airport.
+  adsb_receiver_url:
+    name: ADS-B receiver
+    description: Address of your own receiver's aircraft.json, such as http://192.168.1.50:8080/data/aircraft.json. Tried first.
+  adsb_public_networks:
+    name: Use public plane networks
+    description: Planes from adsb.fi and adsb.lol (free, personal use). Used when you have no receiver, or it stops answering.
+  ring_miles:
+    name: Alert ring (miles)
+    description: A plane entering this distance takes over the screen for 30 seconds.
+  tide_stations:
+    name: Tide stations
+    description: NOAA station numbers from tidesandcurrents.noaa.gov, such as 8729840. Adds the Tides screen.
+  home_tide_station:
+    name: Home tide station
+    description: The one shown on the home screen. Leave blank for the nearest.
+  lake_name:
+    name: Lake or river name
+  lake_gauge:
+    name: Lake or river gauge
+    description: National Water Prediction Service gauge code, such as CLPF1, from water.noaa.gov. Adds the lake screen.
+  sports_calendar_rss:
+    name: Team calendar feed
+    description: A school athletics site's calendar feed, usually https://<site>/calendar.ashx/calendar.rss. Adds the sports screen.
+  sports_team_name:
+    name: Team name
+    description: Leave blank to use the name in the feed.
+  sports_short_name:
+    name: Screen label
+    description: Short name for the sports screen, such as FSU.
+  sports_espn_team_id:
+    name: ESPN team ID
+    description: The number in the team's ESPN web address. Adds live scores during games.
+  sports_home_city:
+    name: Home city
+    description: Games here are marked HOME. Leave blank to work it out from the calendar.
+  sports_color:
+    name: Team colour
+    description: Hex colour such as #782f40.
+  sports_follow:
+    name: Sports you follow
+    description: Exact names as the calendar lists them, such as Football or Men's Basketball. These are highlighted and shown on the home screen.
+  elsewhere:
+    name: Elsewhere
+    description: Places to show current weather for, each with a name, latitude and longitude.
+  world_clock:
+    name: World clock
+    description: Extra clocks under the date, each with a name and a time zone such as Europe/London.
+network:
+  8787/tcp: Big Board page for a TV or browser on your network

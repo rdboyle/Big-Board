@@ -1,0 +1,71 @@
+# Big Board
+
+## Getting started
+
+Start the add-on and open it from the sidebar. With no settings at all it uses your Home Assistant home location, finds the nearest airport and shows Home, Planes, METARs and Radar.
+
+To show it on a TV, open `http://<your Home Assistant address>:8787` in the TV's browser. Each screen also has its own address, such as `http://<address>:8787/?screen=planes`, which holds that screen without rotating.
+
+On a computer, phone or tablet, tap or click a screen's name in the top bar to go straight to it. With a keyboard, ← and → step through screens, space pauses, and T changes the theme.
+
+## Settings
+
+Everything below is optional. Leave a field blank to use the automatic choice.
+
+### Where and when
+
+- **Home name, latitude, longitude:** taken from Home Assistant if blank.
+- **Airport:** the four-letter code of the airport whose report you want (KDEN, KSFO). Blank picks the nearest one with a weather station.
+- **Default seconds per screen:** how long each screen shows. Home gets twice this unless you set it below.
+- **Screen times:** a list of screens with their own time in seconds. Set a screen to `0` to take it out of the rotation. Screens are `home`, `planes`, `metars`, `radar`, `tides`, `today`, `month`, `water_wind`, `lake` and `sports`. For example:
+
+  ```yaml
+  - screen: home
+    seconds: 120
+  - screen: radar
+    seconds: 20
+  - screen: metars
+    seconds: 0
+  ```
+
+- **World clock:** extra clocks under the date, each with a name and a time zone name such as `Europe/London`.
+
+### Your weather station (Davis WeatherLink)
+
+On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key and API secret here. This adds your station's readings to Home, and adds the Today, Month and Water + wind screens. History back to when your station was registered is filled in gradually in the background. Your plan must allow historic data (Pro or Pro+) for the Month screen to reach past today.
+
+**Climate records station:** used for "warmer than 65% of December 22s" and record highs and lows. Blank uses your airport.
+
+### Planes
+
+- **ADS-B receiver:** if you run your own receiver (PiAware, readsb, tar1090, ultrafeeder), the address of its `aircraft.json`, such as `http://192.168.1.50:8080/data/aircraft.json`. It is tried first.
+- **Use public plane networks:** on by default. Planes come from adsb.fi, or adsb.lol if adsb.fi doesn't answer. Personal use only.
+- **Alert ring:** a plane entering this many miles takes over the screen for 30 seconds.
+
+### Tides
+
+**Tide stations:** NOAA station numbers from tidesandcurrents.noaa.gov (find a station on the map, and the number is in its page address). Write a station as `8728130 St. Marks` to choose the name shown. The map frames itself around your stations. Stations with a live gauge also show how far the water is above or below prediction.
+
+**Home tide station:** the one shown on the home screen. Blank picks the nearest.
+
+### Lake or river
+
+**Gauge:** the code from water.noaa.gov, such as `CLPF1`. Give it a name to show. Rain comes from your Davis station once it has a week of history, otherwise from your airport.
+
+### Sports
+
+- **Team calendar feed:** many schools' athletics sites publish one at `https://<site>/calendar.ashx/calendar.rss` (for example `https://seminoles.com/calendar.ashx/calendar.rss`). Open that address in a browser first to check it exists.
+- **Sports you follow:** names exactly as the calendar lists them, such as `Football` or `Men's Basketball`. They are highlighted and shown on Home.
+- **Screen label** and **Team colour:** what the screen is called in the top bar, and the colour of its panel and HOME tags.
+- **ESPN team ID:** the number in the team's ESPN address (`espn.com/college-football/team/_/id/52/...` is 52). Adds live scores for football, basketball, baseball, softball, soccer and volleyball.
+- **Home city:** games played here are marked HOME. Blank works it out from the calendar.
+
+## Files and history
+
+Station history, lake history, climate records and tide station details are kept in this add-on's folder, `/addon_configs/<id>_big_board/`, which survives updates and is included in Home Assistant backups. You can reach it with the Samba share or Terminal & SSH add-ons.
+
+A `config.json` placed in that folder is read too, for anyone moving from running Big Board on its own. Settings on the Configuration tab win over it.
+
+## When something is blank
+
+Every feed is fetched independently, so one source being down only blanks its own tile. The radar falls back through three sources by itself, and the plane feed falls back from your receiver to the public networks. The add-on's **Log** tab says which source answered and which didn't.

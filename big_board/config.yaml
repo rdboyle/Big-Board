@@ -1,0 +1,73 @@
+name: Big Board
+version: "0.1.0"
+slug: big_board
+description: A wall display for a TV or spare screen. Weather, planes overhead, airport conditions, radar, tides, a lake gauge and your team's schedule.
+url: https://github.com/rdboyle/big-board
+arch:
+  - aarch64
+  - amd64
+  - armv7
+init: false
+startup: application
+boot: auto
+# Opens in the Home Assistant sidebar, and on its own port for a TV or any browser on your network.
+ingress: true
+ingress_port: 8787
+panel_icon: mdi:television-guide
+panel_title: Big Board
+ports:
+  8787/tcp: 8787
+ports_description:
+  8787/tcp: Big Board page for a TV or browser on your network
+# Lets the add-on read Home Assistant's home location, so you don't have to type it.
+homeassistant_api: true
+# Settings and history live in this add-on's own folder (/addon_configs/..._big_board), kept across updates and in backups.
+map:
+  - addon_config:rw
+options:
+  rotate_seconds: 45
+  screen_times: []
+  adsb_public_networks: true
+  ring_miles: 10
+  tide_stations: []
+  sports_follow: []
+  elsewhere: []
+  world_clock:
+    - name: UTC
+      timezone: UTC
+schema:
+  home_name: str?
+  latitude: float?
+  longitude: float?
+  airport: str?
+  rotate_seconds: int(5,900)
+  screen_times:
+    - screen: list(home|planes|metars|radar|tides|today|month|water_wind|lake|sports)
+      seconds: int(0,900)
+  weatherlink_api_key: password?
+  weatherlink_api_secret: password?
+  weatherlink_station_id: str?
+  climate_station: str?
+  adsb_receiver_url: url?
+  adsb_public_networks: bool
+  ring_miles: int(2,50)
+  tide_stations:
+    - str
+  home_tide_station: str?
+  lake_name: str?
+  lake_gauge: str?
+  sports_calendar_rss: url?
+  sports_team_name: str?
+  sports_short_name: str?
+  sports_espn_team_id: str?
+  sports_home_city: str?
+  sports_color: match(^#[0-9a-fA-F]{6}$)?
+  sports_follow:
+    - str
+  elsewhere:
+    - name: str
+      latitude: float
+      longitude: float
+  world_clock:
+    - name: str
+      timezone: str

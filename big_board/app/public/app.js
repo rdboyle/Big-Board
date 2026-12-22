@@ -1,0 +1,564 @@
+// Big Board page. Talks only to its own server (api/... and img/..., relative so it also works inside Home Assistant).
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const S = {};            // latest data per feed
+let CFG = null;
+// The chance of rain has its own column, so the wording that repeats it is dropped to keep the text short.
+const shortSky = (t) => (t || '').replace(/\b(Slight Chance|Chance|Likely|Isolated|Scattered)\b ?/g, '').replace(/Thunderstorms/g, 'T-storms').replace(/ And /g, ' and ').replace(/ then /g, ', then ').replace(/\s+/g, ' ').trim();
+const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['radar', 'Radar'], ['tides', 'Tides'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Water + wind'], ['lake', 'Lake'], ['sports', 'Sports']];
+let SCREENS = ALL_SCREENS;
+const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
+let current = 0, paused = false, alertUntil = 0;
+// The rotation timer counts down only while its screen is actually showing, so a plane alert or a pause holds it.
+const ALERT_MS = 30000; // how long a new-plane alert stays up
+let remaining = 0, flipTotal = 1, lastTick = Date.now(), bumped = false;
+
+const time = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const dayName = (d) => new Date(d).toLocaleDateString([], { weekday: 'short' });
+const dash = (v, unit = '') => (v == null || Number.isNaN(v) ? '–' : v + unit);
+const compass = (deg) => (deg == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(deg / 22.5) % 16]);
+const ICONS = [
+  [/football/i, '<ellipse cx="12" cy="12" rx="9.5" ry="5.5" transform="rotate(-35 12 12)"/><path d="M9.5 14.5l5-5M10.6 11.2l2.2 2.2M12.4 9.9l1.7 1.7"/>'],
+  [/basketball/i, '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5v19M5.3 5.3c3.2 3.6 3.2 9.8 0 13.4M18.7 5.3c-3.2 3.6-3.2 9.8 0 13.4"/>'],
+  [/baseball|softball/i, '<circle cx="12" cy="12" r="9.5"/><path d="M6.2 4.4c2.8 4.6 2.8 10.6 0 15.2M17.8 4.4c-2.8 4.6-2.8 10.6 0 15.2"/>'],
+  [/soccer/i, '<circle cx="12" cy="12" r="9.5"/><path d="M12 7.6l4.2 3-1.6 4.9H9.4l-1.6-4.9zM12 7.6V2.5M16.2 10.6l4.8-1.6M14.6 15.5l3 4.1M9.4 15.5l-3 4.1M7.8 10.6L3 9"/>'],
+  [/volleyball/i, '<circle cx="12" cy="12" r="9.5"/><path d="M12 12c0-4 1.6-7.4 4.6-8.4M12 12c3.5 2 5.6 5.1 5 8.3M12 12c-3.5 2-7.2 1.7-9.3-.6M12 2.5c-3 2.6-4.2 6-3.6 9.8M21.3 13.5c-3.7 1.3-7.3.6-9.9-2.1M6.6 19.8c.8-3.8 3.2-6.6 6.9-7.8"/>'],
+  [/tennis/i, '<ellipse cx="14.5" cy="9" rx="6" ry="7" transform="rotate(35 14.5 9)"/><path d="M10 15.2L3.5 21.5M10.2 5.6l8.4 6.2M8.6 9.6l8.2 5.6"/>'],
+  [/golf/i, '<path d="M9 21V3l9 3.8L9 10.6M4.5 21h11"/>'],
+  [/swim|div/i, '<path d="M2.5 10c2.4-2 4-2 6.4 0s4 2 6.3 0 4-2 6.3 0M2.5 15.5c2.4-2 4-2 6.4 0s4 2 6.3 0 4-2 6.3 0"/>'],
+  [/track|cross/i, '<rect x="2.5" y="6" width="19" height="12" rx="6"/><rect x="6.5" y="9.5" width="11" height="5" rx="2.5"/>'],
+];
+const sportIcon = (name, size = 30) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none">${(ICONS.find((i) => i[0].test(name)) || [0, '<path d="M5 21V3l14 5-14 5"/>'])[1]}</svg>`;
+const gameLine = (g) => (g.event ? esc(g.opponent) : `${g.away ? 'at' : 'vs'} ${esc(g.opponent)}`); // meets have no opponent, just a name
+const gameWhen = (g) => { const d = new Date(g.when), soon = g.when - Date.now() < 6 * 86400000; return (soon ? dayName(d) : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '')) + (g.allDay ? '' : ' ' + time(d)); };
+const failed = (d, what) => (!d ? `<div class="err">Loading ${what}…</div>` : d.error ? `<div class="err">No ${what} right now (${esc(d.error)})</div>` : '');
+
+// ---------- loading ----------
+async function load(name) {
+  try { S[name] = await (await fetch('api/' + name)).json(); } catch (e) { S[name] = { error: 'server not reachable' }; }
+  if (name === 'planes') S.planesAt = Date.now();
+  render(name);
+}
+function every(name, seconds) { load(name); setInterval(() => load(name), seconds * 1000); }
+
+// ---------- climate: where a reading falls among every year on record ----------
+const climDay = (dateKey) => S.climate && S.climate.days && S.climate.days[dateKey.slice(5)];
+function pctOf(q, v) { // q holds 21 evenly spaced quantiles, 0% to 100%
+  if (v <= q[0]) return 0; if (v >= q[20]) return 100;
+  for (let i = 0; i < 20; i++) if (v <= q[i + 1]) return Math.round((i + (q[i + 1] === q[i] ? 0.5 : (v - q[i]) / (q[i + 1] - q[i]))) * 5);
+  return 100;
+}
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+// ---------- tides ----------
+const parseLocal = (s) => { const m = s.match(/(\d+)-(\d+)-(\d+) (\d+):(\d+)/); return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime(); };
+function tideAt(hilo, t) {
+  for (let i = 0; i < hilo.length - 1; i++) {
+    const a = hilo[i], b = hilo[i + 1], ta = parseLocal(a.t), tb = parseLocal(b.t);
+    if (t >= ta && t <= tb) return { ft: a.ft + (b.ft - a.ft) * (1 - Math.cos(Math.PI * (t - ta) / (tb - ta))) / 2, rising: b.ft > a.ft, next: b };
+  }
+  return null;
+}
+
+// ---------- planes ----------
+const altColor = (a) => (a == null ? '#c9d3dd' : a < 5000 ? '#3ecf6e' : a < 30000 ? '#f5b942' : '#7fd4ff');
+const altText = (a) => (a == null ? '' : a >= 18000 ? 'FL' + Math.round(a / 100) : a.toLocaleString());
+const trend = (v) => (v == null ? '' : v > 300 ? '↑' : v < -300 ? '↓' : '');
+// Where a plane is right now: its last reported position carried along its track at its speed for the seconds since
+// that report, so the arrows glide between updates instead of jumping.
+function livePos(p) {
+  const dt = Math.min(20, Math.max(0, (Date.now() - (S.planesAt || Date.now())) / 1000)), K = Math.PI / 180;
+  let e = (p.lon - CFG.home.lon) * 69.05 * Math.cos(CFG.home.lat * K), n = (p.lat - CFG.home.lat) * 69.05;
+  if (p.speed && p.track != null) { const mi = p.speed * 1.15078 * dt / 3600; e += mi * Math.sin(p.track * K); n += mi * Math.cos(p.track * K); }
+  return { e, n, miles: Math.hypot(e, n) };
+}
+const LABEL_SPOT = new Map(); // which spot around its arrow each plane's label last used, per map size
+// mode '' = home tile and alert map with range rings; 'p' = Planes screen: no rings, every plane labelled.
+// hi = hex of a plane to call out (the new plane on the alert screen).
+function planeSvg(w, h, big, mode = '', hi = null) {
+  const d = S.planes || {}, ppm = (h / 2) / CFG.adsb.mapMiles, cx = w / 2, cy = h / 2, ring = d.ringMiles || CFG.adsb.ringMiles;
+  const fs = big ? 28 : 19, r = (mi) => mi * ppm, rings = mode !== 'p', labelAll = mode === 'p';
+  let g = rings ? `<g fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2"><circle cx="${cx}" cy="${cy}" r="${r(5)}"/><circle cx="${cx}" cy="${cy}" r="${r(10)}"/><circle cx="${cx}" cy="${cy}" r="${r(15)}" stroke-dasharray="4 8"/></g>` + `<g fill="#fff" font-size="${fs - 2}" stroke="#000" stroke-width="4" paint-order="stroke"><text x="${cx + 6}" y="${cy - r(5) - 4}">5</text><text x="${cx + 6}" y="${cy - r(10) - 4}">10 mi</text></g>` : '';
+  g += `<circle cx="${cx}" cy="${cy}" r="${big ? 10 : 6}" fill="#fff" stroke="#000" stroke-width="2"/>`;
+  const s = big ? 1.7 : 1, R = 12 * s;
+  const items = (d.planes || []).map((p) => { const q = livePos(p); return { p, x: cx + q.e * ppm, y: cy - q.n * ppm, inside: q.miles <= ring, miles: q.miles }; }).filter((o) => o.x > 8 && o.x < w - 8 && o.y > 8 && o.y < h - 8);
+  // Labels are placed one at a time, nearest plane first, each taking the first spot around its arrow that is clear of
+  // other arrows, labels already placed, the ring numbers and the corner chips. A far plane with no clear spot goes unlabelled.
+  const taken = rings ? [{ x0: cx, x1: cx + 70 * s, y0: cy - r(10) - 26 * s, y1: cy - r(10) }, { x0: cx, x1: cx + 30 * s, y0: cy - r(5) - 26 * s, y1: cy - r(5) }] : [];
+  const hot = items.find((o) => o.p.hex === hi);
+  const HR = 30 * s; // the called-out plane's ring: other labels keep clear of it and of its NEW tag above
+  if (hot) taken.push({ x0: hot.x - 36 * s, x1: hot.x + 36 * s, y0: hot.y - HR - fs - 12, y1: hot.y - HR + 4 });
+  if (!big) taken.push({ x0: 0, x1: 290, y0: 0, y1: 58 }, { x0: w - 210, x1: w, y0: 0, y1: 58 }, { x0: 0, x1: w, y0: h - 62, y1: h });
+  const clash = (b, me) => b.x0 < 4 || b.x1 > w - 4 || b.y0 < 4 || b.y1 > h - 4 || taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0) || items.some((o) => { const rr = o === hot ? HR : R; return o !== me && o.x + rr > b.x0 && o.x - rr < b.x1 && o.y + rr > b.y0 && o.y - rr < b.y1; });
+  for (const o of items.slice().sort((a, b) => (b.p.hex === hi) - (a.p.hex === hi) || (b.inside - a.inside) || (a.miles - b.miles))) {
+    const p = o.p, f2 = o.inside || labelAll ? fs : fs - 3, l1 = p.flight || p.hex, l2 = p.alt == null ? (p.speed == null ? '' : `${p.speed} kt`) : `${altText(p.alt)}${p.speed == null ? ' ' + trend(p.vrate) : ` ${trend(p.vrate) || '–'} ${p.speed} kt`}`;
+    const bw = Math.max(l1.length, l2.length) * f2 * 0.5 + 6, bh = f2 * 2 + 6, gap = o === hot ? HR + 8 : 14 * s;
+    const spots = [['start', o.x + gap, o.y - bh / 2], ['end', o.x - gap, o.y - bh / 2], ['start', o.x + gap, o.y + 4], ['start', o.x + gap, o.y - bh - 4], ['end', o.x - gap, o.y + 4], ['end', o.x - gap, o.y - bh - 4], ['middle', o.x, o.y + R + 2], ['middle', o.x, o.y - R - bh - 2]];
+    const boxOf = ([a, x, y]) => ({ a, x, y, x0: a === 'start' ? x : a === 'end' ? x - bw : x - bw / 2, x1: a === 'start' ? x + bw : a === 'end' ? x : x + bw / 2, y0: y, y1: y + bh });
+    // a label keeps the spot it had last time for as long as that spot stays clear, so labels don't hop as planes move
+    const key = `${w}:${p.hex}`, prev = LABEL_SPOT.get(key), order = prev != null ? [prev, ...spots.keys()].filter((k, i, a) => a.indexOf(k) === i) : [...spots.keys()];
+    const pick = order.find((k) => !clash(boxOf(spots[k]), o)), k = pick ?? (o.inside || labelAll || o === hot ? (prev ?? 0) : null);
+    if (k == null) { LABEL_SPOT.delete(key); continue; }
+    LABEL_SPOT.set(key, k); const b = boxOf(spots[k]);
+    taken.push(b);
+    o.label = `<g font-size="${f2}" font-weight="600" stroke="#000" stroke-width="4" paint-order="stroke" text-anchor="${b.a}"${o.inside || labelAll ? '' : ' opacity=".8"'}><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 0.92).toFixed(1)}" fill="#fff">${esc(l1)}</text><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 1.95).toFixed(1)}" fill="${altColor(p.alt)}">${esc(l2)}</text></g>`;
+  }
+  // far planes are drawn first so anything inside the ring always sits on top
+  for (const o of items.slice().sort((a, b) => (a.p.hex === hi) - (b.p.hex === hi) || (a.inside - b.inside) || (b.miles - a.miles))) g += (o === hot ? `<g fill="none" stroke="#fff" stroke-width="${3 * s}"><circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${HR - 6}"/><circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${HR - 6}"><animate attributeName="r" from="${HR - 6}" to="${HR + 14}" dur="1s" repeatCount="indefinite"/><animate attributeName="opacity" from="1" to="0" dur="1s" repeatCount="indefinite"/></circle></g><g font-size="${fs - 4}" font-weight="700" letter-spacing="2" text-anchor="middle"><rect x="${(o.x - 34 * s).toFixed(1)}" y="${(o.y - HR - fs - 8).toFixed(1)}" width="${68 * s}" height="${fs + 4}" rx="4" fill="#fff"/><text x="${o.x.toFixed(1)}" y="${(o.y - HR - 11).toFixed(1)}" fill="#000">NEW</text></g>` : '') + `<path d="M0 ${-12 * s}L${9 * s} ${10 * s}L0 ${5 * s}L${-9 * s} ${10 * s}Z" fill="${altColor(o.p.alt)}" stroke="#000" stroke-width="1.5" transform="translate(${o.x.toFixed(1)} ${o.y.toFixed(1)}) rotate(${o.p.track ?? 0})"/>` + (o.label || '');
+  return `<svg class="fill" viewBox="0 0 ${w} ${h}" role="img" aria-label="Aircraft around home">${g}</svg>`;
+}
+const seen = new Set(); let firstPlanes = true;
+function checkNewPlanes() {
+  const d = S.planes; if (!d || !d.planes) return;
+  const inside = d.planes.filter((p) => p.miles <= d.ringMiles);
+  const fresh = inside.filter((p) => !seen.has(p.hex));
+  inside.forEach((p) => seen.add(p.hex));
+  for (const hex of [...seen]) if (!d.planes.some((p) => p.hex === hex)) seen.delete(hex); // gone from the map: may alert again later
+  if (!firstPlanes && fresh.length && Date.now() > alertUntil) showAlert(fresh[0]);
+  firstPlanes = false;
+}
+function showAlert(p) {
+  alertUntil = Date.now() + ALERT_MS; S.alertHex = p.hex; chime(); show(); renderAlert(); drawGlass();
+}
+function renderAlert() {
+  const p = (S.planes && S.planes.planes || []).find((x) => x.hex === S.alertHex); if (!p) return;
+  $('s-alert').innerHTML = `<div class="tile flush" style="width:1000px;flex:none"><img class="fill" src="img/base-home" alt=""><div class="fill" data-psvg="1000,1000,1,,${esc(p.hex)}">${planeSvg(1000, 1000, true, '', p.hex)}</div></div>
+  <div class="grow" style="display:flex;flex-direction:column;gap:22px"><div class="lab acc">New inside ${S.planes.ringMiles} miles</div>
+  <div class="num" style="font-size:120px">${esc(p.flight || p.hex.toUpperCase())}</div><div class="mut" style="font-size:36px">${esc(p.type || 'Type not reported')}</div>
+  <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 24px">
+  <div><div class="lab">Altitude</div><div class="num" style="font-size:76px">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</div></div>
+  <div><div class="lab">Speed</div><div class="num" style="font-size:76px">${dash(p.speed)} <small>kt</small></div></div>
+  <div><div class="lab">Distance</div><div class="num" style="font-size:76px">${p.miles} <small>mi ${compass(p.bearing)}</small></div></div>
+  <div><div class="lab">Look</div><div class="num" style="font-size:76px">${lookUp(p)}° <small>up, ${compass(p.bearing)}</small></div></div></div></div>`;
+}
+// Your airport's latest report, decoded into plain lines, with the raw report underneath.
+const COVER = { FEW: 'Few', SCT: 'Scattered', BKN: 'Broken', OVC: 'Overcast', OVX: 'Sky obscured', CLR: 'Clear', SKC: 'Clear', CAVOK: 'Clear' };
+function metarBlock(m) {
+  if (!m) return '<div class="mut" style="font-size:20px">No current report</div>';
+  const F = (c) => (c == null ? '–' : Math.round(c * 9 / 5 + 32) + '°'), ft = (x) => (x == null ? '' : x.toLocaleString() + ' ft');
+  const wind = !m.wind ? 'Calm' : `${m.dir === 'VRB' ? 'Variable' : String(m.dir).padStart(3, '0') + '°'} at ${m.wind} kt${m.gust ? `, gusts ${m.gust}` : ''}`;
+  const sky = m.layers.length ? m.layers.map((l) => `${COVER[l.cover] || l.cover}${l.base != null ? ' ' + ft(l.base) : ''}`).join('<br>') : 'Clear';
+  const age = m.time ? Math.round((Date.now() - new Date(m.time)) / 60000) : null;
+  const line = (k, val) => `<div class="row between" style="gap:10px;align-items:flex-start"><span class="mut">${k}</span><span style="text-align:right">${val}</span></div>`;
+  return `<div style="display:flex;flex-direction:column;gap:3px;font-size:20px">
+    ${line('Wind', wind)}${line('Visibility', m.vis ? esc(m.vis) + ' mi' : '–')}${m.wx ? line('Weather', esc(m.wx)) : ''}${line('Clouds', sky)}${line('Ceiling', m.ceiling != null ? ft(m.ceiling) : 'None')}
+    ${line('Temp / dew', `${F(m.tempC)} / ${F(m.dewC)}`)}${line('Altimeter', m.alt != null ? m.alt.toFixed(2) : '–')}${line('Observed', m.time ? `${time(m.time)}${age != null ? ` (${age} min)` : ''}` : '–')}</div>
+    <div style="font-family:ui-monospace,Menlo,monospace;font-size:15px;line-height:20px;padding:8px 10px;border-radius:6px;background:var(--bar);word-break:break-word">${esc(m.raw)}</div>`;
+}
+// Sunrise and sunset for a date and place (NOAA's simplified solar equations; within a minute or so).
+function sunTimes(date, lat, lon) {
+  const rad = Math.PI / 180, d0 = new Date(date); d0.setHours(12, 0, 0, 0);
+  const n = Math.round(d0.getTime() / 86400000 - 10957.5); // days since 2000-01-01 12:00 UTC
+  const M = (357.5291 + 0.98560028 * n) % 360, C = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad);
+  const L = (M + C + 180 + 102.9372) % 360, Jt = 2451545 + n - lon / 360 + 0.0053 * Math.sin(M * rad) - 0.0069 * Math.sin(2 * L * rad);
+  const dec = Math.asin(Math.sin(L * rad) * Math.sin(23.44 * rad)), cosH = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(dec)) / (Math.cos(lat * rad) * Math.cos(dec));
+  if (cosH < -1 || cosH > 1) return null; // polar day or night
+  const H = Math.acos(cosH) / rad / 360, toMs = (j) => (j - 2440587.5) * 86400000;
+  return { rise: new Date(toMs(Jt - H)), set: new Date(toMs(Jt + H)) };
+}
+const lookUp = (p) => (p.alt == null ? '–' : Math.round(Math.atan2(p.alt, p.miles * 5280) * 180 / Math.PI));
+function chime() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(0.15, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 1.2); o.start(); o.stop(a.currentTime + 1.2); } catch (e) { /* sound blocked until the browser allows it */ } }
+
+// ---------- renderers ----------
+const R = {
+  weather() {
+    const d = S.weather, bad = failed(d, 'weather');
+    if (bad) { $('t-now').innerHTML = `<div class="lab">Right now</div>${bad}`; $('t-week').innerHTML = `<div class="lab">Next 7 days</div>${bad}`; return; }
+    const n = d.now || {}, t = d.days[0] || {}, cd = climDay(todayKey()), stDay = S.wxhist && S.wxhist.days && S.wxhist.days[S.wxhist.days.length - 1] || {}, stHi = stDay.tHi, stLo = stDay.tLo;
+    const hiNow = t.hi ?? (stHi != null ? Math.round(stHi) : null); let strip = '';
+    if (cd && hiNow != null) { const lo = Math.min(cd.hq[0], hiNow) - 1, span = Math.max(cd.hq[20], cd.rh, hiNow) + 1 - lo, X = (v) => (v - lo) / span * 100, p = pctOf(cd.hq, hiNow);
+      strip = `<div style="display:flex;flex-direction:column;gap:8px"><div style="position:relative;height:14px;border-radius:7px;background:var(--bar)"><div style="position:absolute;top:0;bottom:0;left:${X(cd.hq[2])}%;width:${X(cd.hq[18]) - X(cd.hq[2])}%;background:var(--mut);opacity:.45"></div><div style="position:absolute;top:-4px;bottom:-4px;left:${X(cd.hq[10])}%;width:2px;background:var(--ink)"></div><div style="position:absolute;top:-5px;left:${X(hiNow)}%;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--acc);border:3px solid var(--tile)"></div></div>
+        <div style="font-size:21px">High ${hiNow}° is warmer than ${p}% of ${new Date().toLocaleDateString([], { month: 'short', day: 'numeric' })}s · <span class="mut">record ${cd.rh}° in ${cd.rhY}</span></div></div>`; }
+    $('t-now').innerHTML = `<div class="lab">Right now · ${esc(n.station || d.source)}</div>
+      <div class="row" style="align-items:flex-end;gap:24px"><div class="num" style="font-size:${strip ? 104 : 120}px">${dash(n.temp, '°')}</div>
+      <div style="padding-bottom:12px;font-size:28px;line-height:36px">${esc(n.sky || '')}<br><span class="mut">High ${dash(t.hi ?? (stHi != null ? Math.round(stHi) : null), '°')} · Low ${dash(t.lo ?? (stLo != null ? Math.round(stLo) : null), '°')}</span></div></div>
+      ${strip}
+      <div class="stats push">
+      <div><div class="lab">Wind</div><div class="num">${n.windMph === 0 ? 'Calm' : `${compass(n.windDir)} ${dash(n.windMph)} <small>mph</small>`}</div></div>
+      <div><div class="lab">Gust</div><div class="num">${dash(n.gustMph)} <small>mph</small></div></div>
+      <div><div class="lab">Humidity</div><div class="num">${dash(n.humidity)}<small>%</small></div></div>
+      <div><div class="lab">Pressure</div><div class="num">${dash(n.pressureIn)} <small class="${n.barTrend > 0.02 ? 'good' : n.barTrend < -0.02 ? 'bad' : ''}">${n.barTrend == null ? '' : n.barTrend > 0.02 ? '↑' : n.barTrend < -0.02 ? '↓' : '→'}</small></div></div>
+      <div><div class="lab">Feels like</div><div class="num">${dash(n.feels, '°')}</div></div>
+      ${n.rainToday != null ? `<div><div class="lab">Rain today</div><div class="num">${n.rainToday.toFixed(2)} <small>in</small></div></div>` : `<div><div class="lab">Dew point</div><div class="num">${dash(n.dew, '°')}</div></div>`}</div>
+      ${n.stationError ? `<div class="err">Your station is not answering (${esc(n.stationError)}); showing the airport</div>` : ''}`;
+    const all = d.days.flatMap((x) => [x.hi, x.lo]).filter((x) => x != null), lo = Math.min(...all) - 3, span = Math.max(...all) + 3 - lo;
+    $('t-week').innerHTML = `<div class="lab">Next 7 days</div>` + d.days.map((x) => {
+      const a = x.lo ?? x.hi, b = x.hi ?? x.lo;
+      return `<div class="row" style="height:42px;font-size:25px"><div style="width:64px;font-weight:600">${dayName(x.date + 'T12:00')}</div>
+      <div class="num mut" style="width:48px;font-size:30px;text-align:right">${dash(x.lo, '°')}</div>
+      <div class="bar" style="flex:none;width:130px"><i style="left:${(a - lo) / span * 100}%;width:${Math.max(2, (b - a) / span * 100)}%"></i></div>
+      <div class="num" style="width:48px;font-size:30px">${dash(x.hi, '°')}</div>
+      <div class="num" style="width:62px;font-size:26px;text-align:right;color:${x.pop >= 30 ? 'var(--acc2)' : 'inherit'};opacity:${x.pop ? 1 : .35}">${x.pop == null ? '' : x.pop + '%'}</div>
+      <div class="mut" style="flex:1;min-width:0;font-size:22px;line-height:23px;max-height:46px;overflow:hidden">${esc(shortSky(x.sky))}</div></div>`;
+    }).join('');
+  },
+  // Full-screen plane map with a list of everything on it, nearest first.
+  planeScreen() {
+    const d = S.planes || {}, el = $('s-planes');
+    if (!CFG.adsb.configured) { el.innerHTML = '<div class="tile grow"><div class="lab">Planes</div><div class="err">No plane feed set in config.json</div></div>'; return; }
+    // the map takes three quarters of the width; everything on it is listed, nearest first
+    const MW = 1380, MH = 904, halfN = CFG.adsb.mapMiles, halfE = halfN * MW / MH;
+    const on = (d.planes || []).filter((p) => { const r = p.bearing * Math.PI / 180; return Math.abs(p.miles * Math.sin(r)) < halfE && Math.abs(p.miles * Math.cos(r)) < halfN; });
+    const inside = on.filter((p) => p.miles <= d.ringMiles).length, max = 12;
+    const rows = on.slice(0, max).map((p) => `<div class="row" style="gap:12px;padding:7px 0;border-bottom:1px solid var(--line)"><div style="width:8px;height:40px;border-radius:3px;background:${altColor(p.alt)};flex:none"></div>
+      <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="num" style="font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.flight || p.hex.toUpperCase())} <small class="mut" style="font-size:20px">${esc(p.type || '')}</small></span><span class="num" style="font-size:28px;white-space:nowrap;color:${altColor(p.alt)}">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</span></div>
+      <div class="row between mut" style="font-size:19px"><span>${p.miles} mi ${compass(p.bearing)}</span><span>${p.speed == null ? '' : p.speed + ' kt'}</span></div></div></div>`).join('');
+    el.innerHTML = `<div class="tile flush" style="width:${MW}px;flex:none"><img class="fill" src="img/base-home-planes" alt=""><div class="fill" data-psvg="${MW},${MH},1,p">${planeSvg(MW, MH, true, 'p')}</div></div>
+      <div class="tile grow" style="gap:2px;min-width:0;padding:22px 24px"><div class="lab acc">Overhead${d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div><div class="lab" style="padding-bottom:6px">${d.error ? 'Plane feed not answering' : `${on.length} on the map · ${inside} inside ${d.ringMiles} mi`}</div>
+      ${d.error ? `<div class="err" style="font-size:20px;padding-top:12px">Tried ${esc(d.network)} and none answered: ${esc(d.error)}</div>` : rows || '<div class="mut" style="font-size:24px;padding-top:12px">Nothing in the air nearby right now</div>'}${on.length > max ? `<div class="mut" style="font-size:19px;padding-top:8px">and ${on.length - max} more</div>` : ''}${d.fellBack ? `<div class="mut push" style="font-size:18px">${esc(d.fellBack.join(', '))} did not answer, so this is from ${esc(d.network || 'your receiver')}</div>` : ''}
+      ${(d.noPosition || []).length ? `<div class="mut push" style="font-size:19px">Heard, no position: ${d.noPosition.map((q) => esc(q.flight || q.hex.toUpperCase()) + ' ' + q.rssi + ' dB').join(' · ')}</div>` : ''}</div>`;
+  },
+  planes() {
+    try { R.planeScreen(); } catch (e) { console.error(e); }
+    const d = S.planes || {};
+    if (!CFG.adsb.configured) { $('t-planes').innerHTML = `<img class="fill" src="img/base-home-wide" alt=""><div class="chip lab" style="left:16px;top:14px;color:var(--ink)">Overhead · no plane feed set in config.json</div>`; return; }
+    const inside = (d.planes || []).filter((p) => p.miles <= d.ringMiles).length, np = (d.noPosition || [])[0];
+    $('t-planes').innerHTML = `<img class="fill" src="img/base-home-wide" alt=""><div class="fill" data-psvg="684,400,0">${planeSvg(684, 400)}</div>
+      <div class="chip lab" style="left:16px;top:14px;color:var(--ink)">Overhead${d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div>
+      <div class="chip lab acc" style="right:16px;top:14px">${d.error ? 'Plane feed not answering' : inside + ' inside ' + d.ringMiles + ' mi'}</div>
+      ${np ? `<div class="chip row" style="left:16px;right:16px;bottom:14px;font-size:22px"><span class="lab" style="color:#e05cff">Heard, no position</span><span>${esc((np.flight || np.hex || '').toUpperCase())} · signal ${dash(np.rssi)} dB</span></div>` : ''}`;
+    checkNewPlanes(); if (Date.now() < alertUntil) renderAlert();
+  },
+  moon() { R.moonTide(); }, tides() { R.moonTide(); R.tideScreen(); },
+  moonTide() {
+    const m = S.moon, t = S.tides; let h = '<div class="lab">Moon</div>';
+    if (m && !m.error) {
+      const k = Math.cos(2 * Math.PI * m.age / 29.530588853), rx = Math.abs(k) * 50; // terminator ellipse
+      const lit = m.waxing ? `M60 10A50 50 0 0 1 60 110A${rx} 50 0 0 ${k > 0 ? 0 : 1} 60 10Z` : `M60 10A50 50 0 0 0 60 110A${rx} 50 0 0 ${k > 0 ? 1 : 0} 60 10Z`;
+      h += `<div class="row" style="gap:22px"><svg viewBox="0 0 120 120" style="width:104px;height:104px;flex:none" role="img" aria-label="${esc(m.name)}"><circle cx="60" cy="60" r="50" fill="#1c2531" stroke="var(--mut)"/><path d="${lit}" fill="#e9e4d4"/></svg>
+        <div><div class="num" style="font-size:38px">${esc(m.name)}</div><div class="mut" style="font-size:23px">${m.lit}% lit · full in ${Math.round(m.daysToFull)} days</div></div></div>`;
+    }
+    const st = t && t.stations && (t.stations.find((s) => s.id === (CFG.homeTide || '')) || t.stations[0]);
+    if (st && st.hilo.length) {
+      const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t0 = d0.getTime(), max = Math.max(...st.hilo.map((x) => x.ft), 1), min = Math.min(...st.hilo.map((x) => x.ft), 0);
+      const y = (ft) => 88 - (ft - min) / (max - min) * 80; let path = '';
+      for (let i = 0; i <= 96; i++) { const v = tideAt(st.hilo, t0 + i * 900000); if (v) path += (path ? 'L' : 'M') + (i / 96 * 386).toFixed(1) + ' ' + y(v.ft).toFixed(1); }
+      const now = tideAt(st.hilo, Date.now()), nx = (Date.now() - t0) / 86400000 * 386;
+      const today = st.hilo.filter((x) => parseLocal(x.t) >= t0 && parseLocal(x.t) < t0 + 86400000), range = today.length > 1 ? Math.max(...today.map((x) => x.ft)) - Math.min(...today.map((x) => x.ft)) : null;
+      const mean = st.mean ? `<path d="M0 ${y(st.mean.high)}h386M0 ${y(st.mean.low)}h386" stroke="var(--mut)" stroke-width="2" stroke-dasharray="2 8"/>` : '';
+      h += `<div class="lab push">Tide · ${esc(st.name)}</div><svg viewBox="0 0 386 96" style="width:100%;height:96px" role="img" aria-label="Tide curve for today">${mean}<path d="${path}" fill="none" stroke="var(--acc2)" stroke-width="4"/>${now ? `<path d="M${nx} 0v96" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 6"/><circle cx="${nx}" cy="${y(now.ft)}" r="7" fill="var(--acc)"/>` : ''}</svg>
+        <div class="row between" style="font-size:23px"><span>${now ? (now.rising ? 'Rising' : 'Falling') + ' · ' + now.ft.toFixed(1) + ' ft' : ''}</span><span class="mut">${now ? (now.next.type === 'H' ? 'High ' : 'Low ') + time(parseLocal(now.next.t)) : ''}</span></div>
+        ${range != null ? `<div class="mut" style="font-size:23px">Range today ${range.toFixed(1)} ft${st.mean ? ' · typical ' + (st.mean.high - st.mean.low).toFixed(1) : ''}</div>` : ''}`;
+    } else if (CFG.screens.includes('tides')) h += `<div class="lab push">Tide</div>${failed(t, 'tide data') || '<div class="err">No tide predictions for that station</div>'}`;
+    else {
+      // no tide station: sunrise, sunset and daylight instead
+      const sn = sunTimes(new Date(), CFG.home.lat, CFG.home.lon), sn2 = sunTimes(new Date(Date.now() + 86400000), CFG.home.lat, CFG.home.lon);
+      if (sn) { const len = (sn.set - sn.rise) / 60000, len2 = sn2 ? (sn2.set - sn2.rise) / 60000 : null, dm = len2 == null ? null : Math.round((len2 - len) * 60);
+        h += `<div class="lab push">Sun</div><div class="row between" style="font-size:30px"><span>↑ ${time(sn.rise)}</span><span>↓ ${time(sn.set)}</span></div><div class="mut" style="font-size:23px">${Math.floor(len / 60)} h ${Math.round(len % 60)} min of daylight${dm != null && dm !== 0 ? ` · tomorrow ${dm > 0 ? '+' : '−'}${Math.abs(dm) >= 60 ? Math.floor(Math.abs(dm) / 60) + ' min ' : ''}${Math.abs(dm) % 60} s` : ''}</div>`; }
+    }
+    $('t-moon').innerHTML = h;
+  },
+  tideScreen() {
+    const t = S.tides, G = CFG.tideBox || { w: -88.3, e: -80.77, s: 27.3, n: 31.2 }, bad = failed(t, 'tide data');
+    if (bad) { $('a-tides').innerHTML = `<div class="card grow">${bad}</div>`; return; }
+    let pins = '<img class="base dim" src="img/base-tides" alt="">', rows = '';
+    let leaders = '';
+    const placed = []; // label boxes already on the map, so a close neighbour can go on the other side of its dot
+    const dots = t.stations.map((q) => ({ id: q.id, x: (q.lon - G.w) / (G.e - G.w) * 1480, y: (G.n - q.lat) / (G.n - G.s) * 880 }));
+    // Home goes on first, on whichever side of its pin is clear of the stations, and the station labels then keep clear of it.
+    const hx = (CFG.home.lon - G.w) / (G.e - G.w) * 1480, hy = (G.n - CFG.home.lat) / (G.n - G.s) * 880;
+    const hBox = (left) => ({ x0: left ? hx - 84 : hx + 10, x1: left ? hx - 10 : hx + 84, y0: hy - 16, y1: hy + 16 });
+    const hLeft = dots.some((q) => { const b = hBox(false); return q.x + 9 > b.x0 && q.x - 9 < b.x1 && q.y + 9 > b.y0 && q.y - 9 < b.y1; });
+    placed.push(hBox(hLeft)); dots.push({ id: '_home', x: hx, y: hy });
+    for (const s of t.stations) {
+      const now = s.hilo.length ? tideAt(s.hilo, Date.now()) : null, x = (s.lon - G.w) / (G.e - G.w) * 1480, y = (G.n - s.lat) / (G.n - G.s) * 880;
+      const diff = now && s.observed ? s.observed.ft - now.ft : null;
+      const wLab = Math.max(105, s.name.length * 10.5), box = (o) => ({ x0: o.left ? x - 14 - wLab : x + 14, x1: o.left ? x - 14 : x + 14 + wLab, y0: y - 22 + o.dy, y1: y + 40 + o.dy });
+      const hits = (b) => placed.filter((p) => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0).length + dots.filter((q) => q.id !== s.id && q.x + 9 > b.x0 && q.x - 9 < b.x1 && q.y + 9 > b.y0 && q.y - 9 < b.y1).length;
+      // the first clear spot around the dot; where stations are packed tight, the spot that overlaps the least
+      const spots = [0, 36, -36, 72, -72].flatMap((dy) => [{ left: false, dy }, { left: true, dy }]);
+      const spot = spots.find((o) => !hits(box(o))) || spots.reduce((a, o) => (hits(box(o)) < hits(box(a)) ? o : a), spots[0]);
+      placed.push(box(spot));
+      if (Math.abs(spot.dy) > 36) leaders += `<path d="M${x} ${y}L${spot.left ? x - 12 : x + 12} ${y - 2 + spot.dy + (spot.dy > 0 ? -8 : 40)}" stroke="#fff" stroke-width="1.5" opacity=".7"/>`; // a label pushed far from its dot gets a line to it
+      pins += `<div class="pin" style="left:${x}px;top:${y}px;background:#fff"></div><div class="tag" style="left:${spot.left ? x - 14 : x + 14}px;top:${y - 22 + spot.dy}px;${spot.left ? 'transform:translateX(-100%);text-align:right' : ''}">${esc(s.name)}<b>${now ? now.ft.toFixed(1) + ' ft ' + (now.rising ? '↑' : '↓') : '–'}</b></div>`;
+      rows += `<div class="row" style="height:74px"><div class="grow"><div style="font-size:23px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}</div><div class="mut" style="font-size:21px">${now ? (now.next.type === 'H' ? 'High ' : 'Low ') + time(parseLocal(now.next.t)) : esc(s.error || 'no data')}</div></div>
+        <div class="num" style="font-size:36px">${now ? now.ft.toFixed(1) : '–'}</div><div class="num acc" style="width:70px;font-size:28px;text-align:right">${diff == null ? '' : (diff >= 0 ? '+' : '−') + Math.abs(diff).toFixed(1)}</div></div>`;
+    }
+    $('m-tides').innerHTML = pins + `<svg viewBox="0 0 1480 880" style="position:absolute;left:0;top:0;width:1480px;height:880px;pointer-events:none">${leaders}</svg>` + `<div class="pin" style="left:${hx}px;top:${hy}px"></div><div class="tag" style="left:${hLeft ? hx - 14 : hx + 14}px;top:${hy - 12}px;color:var(--acc);${hLeft ? 'transform:translateX(-100%)' : ''}">Home</div>`;
+    $('a-tides').innerHTML = `<div class="card grow"><div class="row between"><div class="lab">Feet above low water</div><div class="lab acc">vs predicted</div></div>${rows}<div class="mut push" style="font-size:21px">The amber number is the live gauge minus the predicted tide: wind, pressure and river flow.</div></div>`;
+  },
+  metars() {
+    if (!(CFG.elsewhereCount > 0) && !CFG.screens.includes('sports')) R.airportTile();
+    const d = S.metars, bad = failed(d, 'airport reports'); if (bad) { $('a-cats').innerHTML = `<div class="card grow">${bad}</div>`; return; }
+    const COL = { VFR: '#3ecf6e', MVFR: '#4a9dff', IFR: '#ff5a4f', LIFR: '#e05cff' }, cv = $('cv-cats'), c = cv.getContext('2d'), U = CFG.us;
+    c.clearRect(0, 0, 1480, 800);
+    for (const order of ['VFR', 'MVFR', 'IFR', 'LIFR']) for (const s of d.stations) {
+      if (s[3] !== order) continue;
+      const x = (s[2] - U.w) / (U.e - U.w) * 1480, y = (U.n - s[1]) / (U.n - U.s) * 800;
+      c.beginPath(); c.arc(x, y, 4, 0, 7); c.fillStyle = COL[order]; c.fill(); c.lineWidth = 1.2; c.strokeStyle = 'rgba(0,0,0,.75)'; c.stroke();
+    }
+    const rule = { VFR: 'Above 3,000 ft', MVFR: '1,000 to 3,000 ft', IFR: '500 to 1,000 ft', LIFR: 'Below 500 ft' }, mine = d.stations.find((s) => s[0] === CFG.home.station);
+    $('a-cats').innerHTML = `<div class="card"><div class="lab">Right now</div>${Object.keys(COL).map((k) => `<div class="row"><div style="width:22px;height:22px;border-radius:50%;background:${COL[k]};flex:none"></div><div class="grow"><div style="font-size:24px;font-weight:600;line-height:28px">${k}</div><div class="mut" style="font-size:18px">${rule[k]}</div></div><div class="num" style="font-size:36px">${d.counts[k]}</div></div>`).join('')}</div>
+      <div class="card grow" style="gap:8px"><div class="lab">Your airport</div><div class="row between" style="font-size:30px;font-weight:600"><span>${esc(CFG.home.station)}</span><span style="color:${mine ? COL[mine[3]] : 'inherit'}">${mine ? mine[3] : '–'}</span></div>${metarBlock(d.home)}<div class="mut push" style="font-size:17px">${d.stations.length} airports · updated ${time(d.time)}</div></div>`;
+  },
+  radar() {
+    if (!CFG.screens.includes('lake')) R.localTile();
+    $('radar-img').src = 'img/radar-us?t=' + Math.floor(Date.now() / 300000);
+    const U = CFG.us, p = $('radar-home'); p.style.left = (CFG.home.lon - U.w) / (U.e - U.w) * 1480 + 'px'; p.style.top = 40 + (U.n - CFG.home.lat) / (U.n - U.s) * 800 + 'px';
+    $('radar-img').onload = $('radar-img').onerror = async () => { try { const i = (await (await fetch('api/imginfo')).json())['radar-us']; const el = $('radar-src'); if (el && i) el.textContent = i.source ? `From ${i.source}${i.skipped.length ? ` (${i.skipped.join(', ')} not answering)` : ''}` : `No radar source answering (${i.skipped.join(', ')})`; } catch (e) { /* the note is optional */ } };
+    $('a-radar').innerHTML = `<div class="card"><div class="lab">National radar</div><div style="font-size:26px">Every radar site in one picture, refreshed every 5 minutes.</div><div class="mut" id="radar-src" style="font-size:20px"></div></div><div class="card grow"><div class="lab">Coming to this screen</div><div class="mut" style="font-size:24px;line-height:34px">Fronts and pressure<br>Temperatures<br>Satellite<br>Watches and warnings</div><div class="mut push" style="font-size:21px">Updated ${time(Date.now())}</div></div>`;
+  },
+  lake() {
+    if (!CFG.screens.includes('lake')) return R.localTile();
+    const d = S.lake, bad = failed(d, 'lake data');
+    if (bad || !d.level.length) { $('t-lake').innerHTML = `<div class="lab">${esc(CFG.lakeName || 'Lake')}</div>${bad || '<div class="err">Gauge has no readings this week</div>'}`; $('a-lake').innerHTML = `<div class="card grow">${bad || ''}</div>`; return; }
+    const L = d.level, last = L[L.length - 1], first = L.find((p) => Date.parse(p.t) >= Date.now() - 7 * 86400000) || L[0], rg = d.ranges || {}, base = rg.avg ?? first.ft;
+    const inch = (ft) => (ft - base) * 12, sign = (v, dp = 1) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(dp);
+    const chg = (last.ft - first.ft) * 12, rainTot = d.rain.reduce((a, b) => a + b.inches, 0), baseName = rg.avg != null ? '12-month average' : 'a week ago';
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t0 = d0.getTime() - 6 * 86400000, W7 = L.filter((p) => Date.parse(p.t) >= t0);
+    const lo = Math.min(...W7.map((x) => inch(x.ft))) - 0.6, hi = Math.max(...W7.map((x) => inch(x.ft))) + 0.6;
+    // One column per calendar day: that day's rain hangs from the top of its column, and the
+    // lake line runs through the same columns underneath, so rain and rise line up by day.
+    const chart = (W, H, pad) => {
+      const big = W > 900, colW = (W - pad * 2) / 7, X = (t) => pad + (t - t0) / (7 * 86400000) * (W - pad * 2), Y = (v) => H - pad - (v - lo) / (hi - lo) * (H * 0.45);
+      const rainBy = {}; d.rain.forEach((r) => { rainBy[r.date] = r.inches; });
+      const maxR = Math.max(0.5, ...d.rain.map((r) => r.inches)) * (big ? 1.25 : 1), rainH = H * 0.3, bw = colW * 0.6;
+      let cols = '';
+      for (let i = 0; i < 7; i++) {
+        const day = new Date(t0 + i * 86400000 + 43200000), key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, x = pad + colW * i, r = rainBy[key];
+        if (big) cols += `${i % 2 ? `<rect x="${x}" y="${pad}" width="${colW}" height="${H - pad * 2}" fill="var(--ink)" opacity=".035"/>` : ''}<text x="${x + colW / 2}" y="${H - 14}" text-anchor="middle" font-size="24" fill="var(--mut)">${dayName(day)}</text>`;
+        const bh = r > 0 ? Math.max(3, r / maxR * rainH) : 0, base = pad + rainH; // rain bars stand on a zero line and grow upward
+        if (r > 0) cols += `<rect x="${x + (colW - bw) / 2}" y="${base - bh}" width="${bw}" height="${bh}" fill="var(--acc2)"/>`;
+        if (big) cols += `<text x="${x + colW / 2}" y="${base - bh - 10}" text-anchor="middle" font-size="24" fill="${r > 0 ? 'var(--acc2)' : 'var(--mut)'}">${r == null ? '' : r > 0 ? r.toFixed(2) + ' in' : '0'}</text>`;
+      }
+      cols += `<path d="M${pad} ${pad + rainH}H${W - pad}" stroke="var(--mut)" stroke-width="${big ? 2 : 1}"/>`;
+      let grid = ''; if (big) for (let v = Math.ceil(lo); v <= hi; v += Math.max(1, Math.round((hi - lo) / 5))) grid += `<path d="M${pad} ${Y(v)}H${W - pad}" stroke="var(--line)"/><text x="${pad - 10}" y="${Y(v) + 8}" text-anchor="end" font-size="22" fill="var(--mut)">${sign(v, 0)}</text>`;
+      const line = W7.map((p, i) => (i ? 'L' : 'M') + X(Date.parse(p.t)).toFixed(1) + ' ' + Y(inch(p.ft)).toFixed(1)).join('');
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Rain for each of the last seven days above the lake level for the same days, both in inches">${cols}${grid}<path d="${line}" fill="none" stroke="var(--acc)" stroke-width="${big ? 5 : 4}" stroke-linejoin="round"/></svg>`;
+    };
+    // Vertical gauge: three range bars (30 days, 6 months, 12 months), the average, and where the lake is now.
+    const gauge = (W, H, big) => {
+      const spans = [['1yr', rg.d365], ['6mo', rg.d180], ['30d', rg.d30]].filter((s) => s[1]); // oldest on the left, like a timeline
+      if (!spans.length) return '';
+      const top = big ? 46 : 26, bot = H - (big ? 44 : 44), gLo = Math.min(last.ft, ...spans.map((s) => s[1].lo)), gHi = Math.max(last.ft, ...spans.map((s) => s[1].hi)), pad = (gHi - gLo || 0.1) * 0.08;
+      const Y = (ft) => bot - (ft - (gLo - pad)) / (gHi - gLo + 2 * pad) * (bot - top), colW = (W - (big ? 120 : 0)) / spans.length, x0 = big ? 60 : 0;
+      let g = '';
+      spans.forEach((s, i) => { const x = x0 + colW * (i + 0.5), w = big ? 26 : 10;
+        g += `<rect x="${x - w / 2}" y="${Y(s[1].hi)}" width="${w}" height="${Math.max(2, Y(s[1].lo) - Y(s[1].hi))}" fill="var(--bar)" stroke="var(--mut)" stroke-width="1"/><path d="M${x - w}${' '}${Y(s[1].hi)}h${w * 2}M${x - w} ${Y(s[1].lo)}h${w * 2}" stroke="var(--ink)" stroke-width="${big ? 3 : 2}"/><text x="${x}" y="${H - (big ? 10 : 4)}" text-anchor="middle" font-size="${big ? 24 : 16}" fill="var(--mut)">${s[0]}</text>`;
+        const fs = big ? 22 : 16; // the top and bottom of each bar are labelled in inches above or below the average
+        g += `<text x="${x}" y="${Y(s[1].hi) - (big ? 10 : 6)}" text-anchor="middle" font-size="${fs}" fill="var(--ink)">${sign(inch(s[1].hi), 0)}</text><text x="${x}" y="${Y(s[1].lo) + (big ? 28 : 19)}" text-anchor="middle" font-size="${fs}" fill="var(--ink)">${sign(inch(s[1].lo), 0)}</text>`; });
+      if (rg.avg != null) g += `<path d="M${x0 - (big ? 30 : 0)} ${Y(rg.avg)}H${W - (big ? 30 : 0)}" stroke="var(--mut)" stroke-width="2" stroke-dasharray="3 7"/>${big ? `<text x="${W - 26}" y="${Y(rg.avg) - 8}" text-anchor="end" font-size="20" fill="var(--mut)">avg</text>` : ''}`;
+      g += `<path d="M${x0 - (big ? 40 : 0)} ${Y(last.ft)}H${W - (big ? 40 : 0)}" stroke="var(--acc)" stroke-width="${big ? 5 : 3}"/><circle cx="${x0 - (big ? 40 : -5)}" cy="${Y(last.ft)}" r="${big ? 9 : 5}" fill="var(--acc)"/>`;
+      // Stack "now" over the value in the narrow gutter left of the bars, below the marker (above it if the lake is near the bottom),
+      // so it never runs into a bar or the +/- labels that sit on the bar caps when the lake is at a range high or low.
+      if (big) { const ny = Y(last.ft), below = ny + 62 < bot, y1 = below ? ny + 32 : ny - 44;
+        g += `<text x="${x0 - 40}" y="${y1}" font-size="22" font-weight="600" fill="var(--acc)"><tspan x="${x0 - 40}">now</tspan><tspan x="${x0 - 40}" dy="24">${sign(inch(last.ft))}</tspan></text>`; }
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Lake level now against its range over 30 days, 6 months and 12 months">${g}</svg>`;
+    };
+    const rel = `${sign(inch(last.ft))} in vs ${baseName}`, note = rg.historyDays && rg.historyDays < 330 ? `Ranges cover ${rg.historyDays} days of history so far` : '';
+    $('t-lake').innerHTML = `<div class="lab">${esc(d.name)}</div><div class="row" style="align-items:stretch;gap:16px;flex:1;min-height:0"><div class="grow" style="display:flex;flex-direction:column;gap:10px">
+      <div class="num" style="font-size:64px">${last.ft.toFixed(2)} <small class="mut" style="font-size:26px">${esc(d.units)}</small></div>
+      <div style="font-size:23px" class="acc">${rel}</div><div style="font-size:23px">${chg >= 0 ? 'Up' : 'Down'} ${Math.abs(chg).toFixed(1)} in this week</div>
+      <div class="mut" style="font-size:22px">${d.rainSource ? rainTot.toFixed(2) + ' in of rain' : 'No rain data'}</div><div class="push" style="height:96px">${chart(264, 96, 4)}</div></div>
+      <div style="width:132px;flex:none;display:flex;flex-direction:column"><div class="mut" style="font-size:17px;text-align:center;line-height:1.15">inches vs average</div><div style="flex:1;min-height:0">${gauge(132, 300, false)}</div></div></div>`;
+    $('m-lake').innerHTML = `<div class="lab" style="position:absolute;left:28px;top:22px;color:var(--acc2)">Rain · inches per day${d.rainSource ? ' · ' + esc(d.rainSource) : ''}</div><div class="lab acc" style="position:absolute;left:28px;top:372px">Lake level · inches vs ${baseName}</div>${chart(1480, 880, 70)}`;
+    $('a-lake').innerHTML = `<div class="card"><div class="lab">Lake now</div><div class="num" style="font-size:84px">${last.ft.toFixed(2)} <small class="mut" style="font-size:32px">${esc(d.units)}</small></div><div class="acc">${rel}</div><div>${chg >= 0 ? 'Up' : 'Down'} ${Math.abs(chg).toFixed(1)} in this week · ${rainTot.toFixed(2)} in of rain</div></div>
+      <div class="card grow"><div class="lab">Where that sits · inches vs average</div><div class="grow" style="min-height:0;height:420px">${gauge(288, 420, true) || '<div class="err">Range history is still building</div>'}</div><div class="mut" style="font-size:20px">${esc(note)}</div></div>`;
+  },
+  // Water balance, wind rose, dew point and rain intensity for the same 30 days.
+  wx2() {
+    const d = S.wxhist; if (!d || !d.have) { $('s-wx2').innerHTML = '<div class="tile" style="grid-column:span 2;grid-row:span 2"><div class="lab">Water and wind</div><div class="err">No station history yet</div></div>'; return; }
+    const D = d.days, n = D.length, md = (s) => { const t = new Date(s + 'T12:00'); return `${t.getMonth() + 1}/${t.getDate()}`; };
+    const frame = (W, H, L, body, ticks) => `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%;flex:1;min-height:0" role="img">${ticks}${body}${D.map((x, i) => (i % 5 === 4 || i === n - 1 ? `<text x="${L + (W - L - 16) / n * (i + 0.5)}" y="${H - 6}" text-anchor="middle" font-size="18" fill="var(--mut)">${md(x.date)}</text>` : '')).join('')}</svg>`;
+    // 1. water balance: rain builds upward from zero, evaporation pulls downward, and the white line is what is left
+    let cr = 0, ce = 0; const hasEt = D.some((x) => x.et != null), run = D.map((x) => { cr += x.rain || 0; ce += x.et || 0; return [cr, -ce, cr - ce]; });
+    const W1 = 1040, H1 = 330, L1 = 64, top = Math.max(cr, 0.5) * 1.08, bot = hasEt ? -Math.max(ce, 0.2) * 1.15 : 0, X1 = (i) => L1 + (W1 - L1 - 16) / n * (i + 0.5), Y1 = (v) => 16 + (top - v) / (top - bot) * (H1 - 50);
+    const pathOf = (k) => run.map((r, i) => (i ? 'L' : 'M') + X1(i).toFixed(1) + ' ' + Y1(r[k]).toFixed(1)).join('');
+    const fillOf = (k, c) => `<path d="${pathOf(k)}L${X1(n - 1).toFixed(1)} ${Y1(0)}L${X1(0).toFixed(1)} ${Y1(0)}Z" fill="${c}" opacity=".14"/>`;
+    const between = fillOf(0, 'var(--acc2)') + (hasEt ? fillOf(1, 'var(--acc)') : '');
+    const t1 = (hasEt ? [bot, 0, top / 2, top] : [0, top / 2, top]).map((v) => `<path d="M${L1} ${Y1(v)}H${W1 - 16}" stroke="${v === 0 && hasEt ? 'var(--mut)' : 'var(--line)'}"/><text x="${L1 - 8}" y="${Y1(v) + 6}" text-anchor="end" font-size="18" fill="var(--mut)">${v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}</text>`).join('');
+    const net = cr - ce, water = `<div class="tile"><div class="row between"><div class="lab">Water balance · inches, running total</div><div class="num ${net >= 0 ? 'good' : 'bad'}" style="font-size:34px">${hasEt ? `Net ${net >= 0 ? '+' : '−'}${Math.abs(net).toFixed(1)} in` : ''}</div></div>
+      ${frame(W1, H1, L1, `${between}<path d="${pathOf(0)}" fill="none" stroke="var(--acc2)" stroke-width="4"/>${hasEt ? `<path d="${pathOf(1)}" fill="none" stroke="var(--acc)" stroke-width="4"/><path d="${pathOf(2)}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-dasharray="7 6"/>` : ''}`, t1)}
+      <div class="row" style="font-size:21px;gap:24px"><span style="color:var(--acc2)">Rain in ${cr.toFixed(2)}</span>${hasEt ? `<span class="acc">Evaporation out −${ce.toFixed(2)}</span><span>Dashed line is the net</span>` : '<span class="mut">This station is not reporting evaporation, which needs the solar sensor</span>'}</div></div>`;
+    // 2. wind rose
+    const bins = new Array(16).fill(0); D.forEach((x) => (x.dirs || []).forEach((v, k) => { bins[k] += v || 0; }));
+    const bMax = Math.max(1, ...bins), names = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'], lead = bins.indexOf(Math.max(...bins));
+    const wedge = (k, r) => { const a0 = (k * 22.5 - 9) * Math.PI / 180, a1 = (k * 22.5 + 9) * Math.PI / 180, p = (a, rr) => `${(190 + rr * Math.sin(a)).toFixed(1)} ${(190 - rr * Math.cos(a)).toFixed(1)}`; return `M${p(a0, 12)}L${p(a0, r)}A${r} ${r} 0 0 1 ${p(a1, r)}L${p(a1, 12)}Z`; };
+    const rose = `<div class="tile"><div class="row between"><div class="lab">Where the wind came from</div><div class="num" style="font-size:34px">${bMax > 1 ? 'Mostly ' + names[lead] : ''}</div></div><svg viewBox="0 0 380 380" style="flex:1;min-height:0;width:100%" role="img" aria-label="Wind rose for the last 30 days"><g fill="none" stroke="var(--line)"><circle cx="190" cy="190" r="50"/><circle cx="190" cy="190" r="100"/><circle cx="190" cy="190" r="150"/></g>${bins.map((v, k) => (v > 0 ? `<path d="${wedge(k, 12 + v / bMax * 138)}" fill="var(--good)" opacity="${k === lead ? 1 : 0.6}"/>` : '')).join('')}<g font-size="22" fill="var(--mut)" text-anchor="middle"><text x="190" y="24">N</text><text x="368" y="198">E</text><text x="190" y="374">S</text><text x="12" y="198">W</text></g></svg></div>`;
+    // 3. dew point
+    const dv = D.flatMap((x) => [x.dewHi, x.dewLo]).filter((v) => v != null), dLo = Math.min(...dv, 40) - 3, dHi = Math.max(...dv, 60) + 3, Yd = (v) => H1 - 34 - (v - dLo) / (dHi - dLo) * (H1 - 50);
+    const lines = [[60, 'sticky above 60'], [70, 'oppressive above 70']].filter((l) => l[0] < dHi && l[0] > dLo).map((l) => `<path d="M${L1} ${Yd(l[0])}H${W1 - 16}" stroke="var(--bad)" stroke-dasharray="3 7"/><text x="${W1 - 20}" y="${Yd(l[0]) - 6}" text-anchor="end" font-size="18" fill="var(--bad)">${l[1]}</text>`).join('');
+    const td = [dLo, dHi].map((v) => `<text x="${L1 - 8}" y="${Yd(v) + 6}" text-anchor="end" font-size="18" fill="var(--mut)">${Math.round(v)}°</text>`).join('');
+    const dew = `<div class="tile"><div class="lab">Dew point · how muggy it felt · daily range</div>${dv.length ? frame(W1, H1, L1, lines + D.map((x, i) => (x.dewHi == null ? '' : `<rect x="${X1(i) - 9}" y="${Yd(x.dewHi)}" width="18" height="${Math.max(3, Yd(x.dewLo) - Yd(x.dewHi))}" rx="5" fill="var(--acc2)"/>`)).join(''), td) : '<div class="err">No dew point history yet</div>'}</div>`;
+    // 4. rain intensity
+    const W4 = 690, rv = D.map((x) => x.rate || 0), rMax = Math.max(0.5, ...rv), X4 = (i) => 56 + (W4 - 72) / n * (i + 0.5), Y4 = (v) => H1 - 34 - v / rMax * (H1 - 60), hardest = D[rv.indexOf(Math.max(...rv))];
+    const t4 = [0, rMax].map((v) => `<path d="M56 ${Y4(v)}H${W4 - 16}" stroke="var(--line)"/><text x="48" y="${Y4(v) + 6}" text-anchor="end" font-size="18" fill="var(--mut)">${v.toFixed(1)}</text>`).join('');
+    const inten = `<div class="tile"><div class="row between"><div class="lab">Hardest rain · peak inches per hour</div><div class="num" style="font-size:34px">${Math.max(...rv) > 0 ? Math.max(...rv).toFixed(2) + ' on ' + md(hardest.date) : 'No rain'}</div></div>${frame(W4, H1, 56, rv.map((v, i) => (v > 0 ? `<rect x="${X4(i) - 7}" y="${Y4(v)}" width="14" height="${Math.max(2, Y4(0) - Y4(v))}" fill="var(--acc2)"/>` : '')).join(''), t4)}</div>`;
+    $('s-wx2').innerHTML = water + rose + dew + inten;
+  },
+  // Today, hour by hour.
+  today() {
+    const d = S.wxhist, P = d && d.today && d.today.pts || [];
+    if (P.length < 2) { $('s-today').innerHTML = `<div class="tile grow"><div class="lab">Today at your station</div><div class="err">${!d || d.error ? 'Loading…' : 'Collecting readings. This fills in as the day goes on.'}</div></div>`; return; }
+    const W = 1780, L = 90, Rm = 30, m0 = new Date(); m0.setHours(0, 0, 0, 0); const t0 = m0.getTime(), X = (t) => L + (t - t0) / 86400000 * (W - L - Rm), last = P[P.length - 1];
+    // Yesterday's readings fill the part of the day that has not happened yet, slid forward 24 hours, so the chart always holds the trailing 24 hours and today wipes over it from the left.
+    const nowT = Date.now(), Yp = ((d.yesterday && d.yesterday.pts) || []).map((p) => ({ ...p, t: p.t + 86400000 })).filter((p) => p.t > Math.max(nowT, last.t) && p.t <= t0 + 86400000);
+    const col = (k, src = P.concat(Yp)) => src.map((p) => p[k]).filter((v) => v != null);
+    const row = (y0, hgt, keys, title, color, draw, zero) => { const v = keys.flatMap((k) => col(k)); if (!v.length) return `<text x="${L}" y="${y0 - 10}" font-size="20" letter-spacing="2" fill="var(--mut)">${title} · NO DATA</text>`; const lo = zero ? 0 : Math.min(...v) - 2, hi = Math.max(...v, lo + 1) * (zero ? 1.1 : 1) + (zero ? 0 : 2), Y = (x) => y0 + hgt - (x - lo) / (hi - lo) * hgt; return `<text x="${L}" y="${y0 - 10}" font-size="20" letter-spacing="2" fill="${color}">${title}</text><path d="M${L} ${y0}H${W - Rm}M${L} ${y0 + hgt}H${W - Rm}" stroke="var(--line)"/><text x="${L - 10}" y="${y0 + 7}" text-anchor="end" font-size="20" fill="var(--mut)">${hi < 10 ? hi.toFixed(1) : Math.round(hi)}</text><text x="${L - 10}" y="${y0 + hgt + 7}" text-anchor="end" font-size="20" fill="var(--mut)">${lo < 10 && lo > 0 ? lo.toFixed(1) : Math.round(lo)}</text>${draw(Y)}`; };
+    const line = (k, Y, src = P) => { let dd = '', pen = false; for (const p of src) { if (p[k] == null) { pen = false; continue; } dd += (pen ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[k]).toFixed(1); pen = true; } return dd; };
+    let g = ''; for (let hgrid = 0; hgrid <= 24; hgrid += 3) { const x = X(t0 + hgrid * 3600000); g += `<path d="M${x} 30V770" stroke="var(--line)"/><text x="${x}" y="800" text-anchor="middle" font-size="20" fill="var(--mut)">${hgrid === 0 || hgrid === 24 ? '12a' : hgrid === 12 ? 'noon' : hgrid < 12 ? hgrid + 'a' : hgrid - 12 + 'p'}</text>`; }
+    g += row(46, 190, ['temp', 'dew'], 'TEMPERATURE AND DEW POINT · °F', 'var(--acc)', (Y) => `<path d="${line('dew', Y)}" fill="none" stroke="var(--acc2)" stroke-width="3" stroke-dasharray="6 6"/><path d="${line('temp', Y)}" fill="none" stroke="var(--acc)" stroke-width="5"/><g opacity=".38"><path d="${line('dew', Y, Yp)}" fill="none" stroke="var(--acc2)" stroke-width="3" stroke-dasharray="6 6"/><path d="${line('temp', Y, Yp)}" fill="none" stroke="var(--acc)" stroke-width="5"/></g>`);
+    g += row(284, 130, ['wind', 'gust'], 'WIND · MPH · LINE IS AVERAGE, DOTS ARE GUSTS', 'var(--good)', (Y) => `<path d="${line('wind', Y)}" fill="none" stroke="var(--good)" stroke-width="4"/>${P.map((p) => (p.gust == null ? '' : `<circle cx="${X(p.t)}" cy="${Y(p.gust)}" r="3.5" fill="var(--good)" opacity=".7"/>`)).join('')}<g opacity=".38"><path d="${line('wind', Y, Yp)}" fill="none" stroke="var(--good)" stroke-width="4"/>${Yp.map((p) => (p.gust == null ? '' : `<circle cx="${X(p.t)}" cy="${Y(p.gust)}" r="3.5" fill="var(--good)" opacity=".7"/>`)).join('')}</g>`, true);
+    g += row(462, 130, ['solar'], 'SUN · WATTS PER SQUARE METER', 'var(--acc)', (Y) => { const dd = line('solar', Y), yy = line('solar', Y, Yp); return (dd ? `<path d="${dd}L${X(last.t)} ${Y(0)}L${X(P[0].t)} ${Y(0)}Z" fill="var(--acc)" opacity=".25"/><path d="${dd}" fill="none" stroke="var(--acc)" stroke-width="3"/>` : '') + (yy ? `<g opacity=".38"><path d="${yy}L${X(Yp[Yp.length - 1].t)} ${Y(0)}L${X(Yp[0].t)} ${Y(0)}Z" fill="var(--acc)" opacity=".25"/><path d="${yy}" fill="none" stroke="var(--acc)" stroke-width="3"/></g>` : ''); }, true);
+    g += row(640, 130, ['rain'], 'RAIN SINCE MIDNIGHT · INCHES', 'var(--acc2)', (Y) => `<path d="${line('rain', Y)}" fill="none" stroke="var(--acc2)" stroke-width="5"/><path d="${line('rain', Y, Yp)}" fill="none" stroke="var(--acc2)" stroke-width="5" opacity=".38"/>`, true);
+    const xn = X(nowT);
+    g += `<path d="M${xn} 30V770" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 6"/>`;
+    if (Yp.length) g += (xn > L + 130 ? `<text x="${xn - 12}" y="24" text-anchor="end" font-size="20" letter-spacing="2" fill="var(--ink)">TODAY</text>` : '') + (xn < W - Rm - 170 ? `<text x="${xn + 12}" y="24" font-size="20" letter-spacing="2" fill="var(--mut)">YESTERDAY →</text>` : '');
+    const t = col('temp', P), gu = col('gust', P);
+    $('s-today').innerHTML = `<div class="tile grow" style="gap:6px"><div class="row between"><div class="lab acc">Today at your station</div><div class="mut" style="font-size:22px">${t.length ? `High ${Math.round(Math.max(...t))}° · Low ${Math.round(Math.min(...t))}°` : ''}${gu.length ? ` · Peak gust ${Math.round(Math.max(...gu))} mph` : ''}${last.rain != null ? ` · Rain ${(+last.rain).toFixed(2)} in` : ''}</div></div><svg viewBox="0 0 ${W} 810" style="width:100%;flex:1;min-height:0" role="img" aria-label="Today's readings hour by hour">${g}</svg></div>`;
+  },
+  // A month from your own station: five small charts stacked on one shared row of days.
+  wxhist() {
+    try { R.wx2(); R.today(); if (S.weather) R.weather(); } catch (e) { console.error(e); }
+
+    const d = S.wxhist;
+    if (!d || d.error || !d.configured || !d.have) { $('m-wx').innerHTML = ''; $('a-wx').innerHTML = `<div class="card grow"><div class="lab">Station history</div>${!d ? '<div class="err">Loading…</div>' : d.error ? `<div class="err">${esc(d.error)}</div>` : !d.configured ? '<div class="err">Add your WeatherLink key in config.json</div>' : `<div class="err">No history yet${d.note ? ' (' + esc(d.note) + ')' : ''}. It builds from today.</div>`}</div>`; return; }
+    const D = d.days, n = D.length, L = 84, Rm = 24, W = 1480, colW = (W - L - Rm) / n, cx = (i) => L + colW * (i + 0.5);
+    const vals = (k) => D.map((x) => x[k]).filter((v) => v != null), ext = (ks, pad) => { const v = ks.flatMap(vals); if (!v.length) return null; const lo = Math.min(...v), hi = Math.max(...v), p = (hi - lo || 1) * pad; return [lo - p, hi + p]; };
+    const row = (y0, hgt, range, title, color, body, fmt = (v) => Math.round(v)) => {
+      if (!range) return `<text x="${L}" y="${y0 - 10}" font-size="20" letter-spacing="2" fill="var(--mut)">${title} · NO DATA</text>`;
+      const Y = (v) => y0 + hgt - (v - range[0]) / (range[1] - range[0]) * hgt;
+      return `<text x="${L}" y="${y0 - 10}" font-size="20" letter-spacing="2" fill="${color}">${title}</text><path d="M${L} ${y0}H${W - Rm}M${L} ${y0 + hgt}H${W - Rm}" stroke="var(--line)"/><text x="${L - 10}" y="${y0 + 7}" text-anchor="end" font-size="20" fill="var(--mut)">${fmt(range[1])}</text><text x="${L - 10}" y="${y0 + hgt + 7}" text-anchor="end" font-size="20" fill="var(--mut)">${fmt(range[0])}</text>${body(Y)}`;
+    };
+    const each = (fn) => D.map((x, i) => fn(x, i) || '').join('');
+    let g = '';
+    for (let i = 0; i < n; i++) { const dt = new Date(D[i].date + 'T12:00'); if (dt.getDay() === 0) g += `<rect x="${L + colW * i}" y="24" width="${colW}" height="790" fill="var(--ink)" opacity=".04"/>`; if (i % 3 === 2 || i === n - 1) g += `<text x="${cx(i)}" y="846" text-anchor="middle" font-size="20" fill="var(--mut)">${dt.getMonth() + 1}/${dt.getDate()}</text>`; }
+    const cl = D.map((x) => climDay(x.date)), haveCl = cl.every(Boolean), tR = ext(['tHi', 'tLo'], 0.06);
+    if (haveCl && tR) { tR[0] = Math.min(tR[0], ...cl.map((c) => c.lq[10] - 2)); tR[1] = Math.max(tR[1], ...cl.map((c) => c.hq[10] + 2)); }
+    g += row(40, 180, tR, haveCl ? 'HIGH AND LOW · °F · SHADED BAND IS NORMAL FOR THE DATE' : 'HIGH AND LOW · °F', 'var(--acc)', (Y) => (tR[0] <= 32 && tR[1] >= 32 ? `<path d="M${cx(0) - colW / 2} ${Y(32)}H${cx(D.length - 1) + colW / 2}" stroke="var(--acc2)" stroke-width="2" stroke-dasharray="8 6"/><text x="${cx(0) - colW / 2 + 4}" y="${Y(32) - 6}" font-size="16" fill="var(--acc2)">32° freezing</text>` : '') + (haveCl ? `<polygon points="${cl.map((c, i) => `${cx(i)},${Y(c.hq[10])}`).join(' ')} ${cl.map((c, i) => `${cx(i)},${Y(c.lq[10])}`).reverse().join(' ')}" fill="var(--ink)" opacity=".1"/>` : '') + each((x, i) => (haveCl && x.tHi != null && (x.tHi >= cl[i].rh || x.tLo <= cl[i].rl) ? `<text x="${cx(i)}" y="${Y(x.tHi) - 8}" text-anchor="middle" font-size="16" fill="var(--bad)">record</text>` : '')) + each((x, i) => x.tHi == null ? '' : `<rect x="${cx(i) - colW * 0.28}" y="${Y(x.tHi)}" width="${colW * 0.56}" height="${Math.max(3, Y(x.tLo) - Y(x.tHi))}" rx="5" fill="var(--acc)"/>`));
+    const rMax = Math.max(0.5, ...vals('rain'));
+    g += row(262, 100, [0, rMax], 'RAIN · INCHES', 'var(--acc2)', (Y) => each((x, i) => !(x.rain > 0) ? '' : `<rect x="${cx(i) - colW * 0.3}" y="${Y(x.rain)}" width="${colW * 0.6}" height="${Math.max(2, Y(0) - Y(x.rain))}" fill="var(--acc2)"/>${x.rain >= rMax * 0.25 ? `<text x="${cx(i)}" y="${Y(x.rain) - 5}" text-anchor="middle" font-size="16" fill="var(--acc2)">${x.rain.toFixed(2)}</text>` : ''}`), (v) => v.toFixed(1));
+    g += row(404, 100, ext(['barHi', 'barLo', 'bar'], 0.1), 'PRESSURE · INCHES OF MERCURY', 'var(--ink)', (Y) => { const P = D.map((x, i) => ({ x, i })).filter((p) => p.x.bar != null); if (!P.length) return ''; const band = P.map((p) => `${cx(p.i)},${Y(p.x.barHi ?? p.x.bar)}`).join(' ') + ' ' + P.slice().reverse().map((p) => `${cx(p.i)},${Y(p.x.barLo ?? p.x.bar)}`).join(' '); return `<polygon points="${band}" fill="var(--ink)" opacity=".14"/><path d="${P.map((p, k) => (k ? 'L' : 'M') + cx(p.i) + ' ' + Y(p.x.bar)).join('')}" fill="none" stroke="var(--ink)" stroke-width="3"/>`; }, (v) => v.toFixed(2));
+    g += row(546, 110, [0, Math.max(10, ...vals('gust'), ...vals('windAvg')) * 1.08], 'WIND · MPH · BAR IS PEAK AVERAGE, MARK IS PEAK GUST', 'var(--good)', (Y) => each((x, i) => (x.windAvg == null ? '' : `<rect x="${cx(i) - colW * 0.3}" y="${Y(x.windAvg)}" width="${colW * 0.6}" height="${Math.max(2, Y(0) - Y(x.windAvg))}" fill="var(--good)" opacity=".55"/>`) + (x.gust == null ? '' : `<path d="M${cx(i) - colW * 0.36} ${Y(x.gust)}h${colW * 0.72}" stroke="var(--good)" stroke-width="4"/>`)));
+    const sMax = Math.max(1, ...vals('solarKwh')) * 1.08, pMax = Math.max(100, ...vals('solarPeak')) * 1.08;
+    g += row(698, 110, vals('solarKwh').length ? [0, sMax] : null, 'SUN · BAR IS DAILY TOTAL kWh/m² · DOT IS PEAK', 'var(--acc)', (Y) => each((x, i) => (x.solarKwh == null ? '' : `<rect x="${cx(i) - colW * 0.3}" y="${Y(x.solarKwh)}" width="${colW * 0.6}" height="${Math.max(2, Y(0) - Y(x.solarKwh))}" fill="var(--acc)" opacity=".6"/>`) + (x.solarPeak == null ? '' : `<circle cx="${cx(i)}" cy="${698 + 110 - x.solarPeak / pMax * 110}" r="5" fill="var(--ink)"/>`)), (v) => v.toFixed(1));
+    $('m-wx').innerHTML = `<svg viewBox="0 0 ${W} 880" style="width:100%;height:100%" role="img" aria-label="Thirty days of readings from your weather station">${g}</svg>`;
+    const has = D.filter((x) => x.tHi != null), md = (s) => { const t = new Date(s + 'T12:00'); return `${t.getMonth() + 1}/${t.getDate()}`; }, top = (k, dir = 1) => has.filter((x) => x[k] != null).sort((a, b) => dir * (b[k] - a[k]))[0];
+    const rainTot = has.reduce((a, x) => a + (x.rain || 0), 0), wet = has.filter((x) => x.rain >= 0.01).length, lastWet = [...D].reverse().findIndex((x) => x.rain >= 0.01);
+    const hot = top('tHi'), cold = top('tLo', -1), gust = top('gust'), sun = top('solarKwh');
+    const stat = (lab, big, small) => `<div><div class="lab">${lab}</div><div class="num" style="font-size:44px">${big}</div><div class="mut" style="font-size:21px">${small}</div></div>`;
+    $('a-wx').innerHTML = `<div class="card grow" style="gap:16px"><div class="lab acc">Your station · last ${has.length} days</div>
+      ${stat('Rain', rainTot.toFixed(2) + ' in', `${wet} wet days · ${lastWet < 0 ? 'none this month' : lastWet === 0 ? 'rain today' : lastWet + ' days since rain'}`)}
+      ${haveCl && has.length ? (() => { const dv = has.map((x) => x.tHi - climDay(x.date).hq[10]), av = dv.reduce((a, b) => a + b, 0) / dv.length; return stat('Highs versus normal', (av >= 0 ? '+' : '−') + Math.abs(av).toFixed(1) + '°', `${dv.filter((v) => v > 0).length} of ${dv.length} days above normal`); })() : ''}
+      ${hot ? stat('Warmest', Math.round(hot.tHi) + '°', md(hot.date)) : ''}${cold ? stat('Coldest', Math.round(cold.tLo) + '°', md(cold.date)) : ''}
+      ${gust ? stat('Peak gust', Math.round(gust.gust) + ' mph', md(gust.date)) : ''}${sun ? stat('Sunniest', sun.solarKwh.toFixed(1) + ' kWh/m²', md(sun.date)) : ''}
+      <div class="mut push" style="font-size:20px">${d.source === 'archive' ? 'From the WeatherLink archive' : d.source === 'sample' ? 'Sample data' : 'Collected by this board since it started' + (d.note ? '. Archive not available: ' + esc(d.note) : '')}</div></div>`;
+  },
+  climate() { R.weather(); if (S.wxhist) R.wxhist(); },
+  elsewhere() { R.elseTile(); }, sports() { R.elseTile(); R.fsuScreen(); },
+  // Stand-ins for home tiles whose feature isn't set up: local radar where the lake would be, your airport's report where Elsewhere would be.
+  localTile() {
+    $('t-lake').classList.add('flush');
+    $('t-lake').innerHTML = `<img class="fill" src="img/base-local" alt=""><img class="fill" src="img/radar-local?t=${Math.floor(Date.now() / 300000)}" alt=""><div class="pin" style="left:50%;top:50%"></div><div class="chip lab" style="left:16px;top:14px">Local radar</div>`;
+  },
+  airportTile() {
+    const d = S.metars; $('t-else').innerHTML = `<div class="lab">Airport · ${esc(CFG.home.station || '')}</div>${failed(d, 'airport report') || metarBlock(d.home)}`;
+  },
+  elseTile() {
+    const hasElse = (CFG.elsewhereCount || 0) > 0, hasSports = CFG.screens.includes('sports');
+    if (!hasElse && !hasSports) return R.airportTile();
+    const e = Array.isArray(S.elsewhere) ? S.elsewhere : [], sp = S.sports && S.sports.sports || [];
+    // today's games stay on the tile after they finish, with the result once the school posts it
+    const mine = sp.filter((s) => s.followed).flatMap((s) => { const up = s.upcoming.map((g) => ({ ...g, live: s.live && g === s.upcoming[0] ? s.live : null })); return (s.today || []).filter((g) => !up.some((u) => u.when === g.when && u.opponent === g.opponent)).map((g) => ({ ...g, over: true })).concat(up); }).sort((a, b) => a.when - b.when).slice(0, 3);
+    const outcome = (g) => (g.result ? `${g.result.wl} ${g.result.score}` : 'Played today');
+    let h = hasElse ? '<div class="lab">Elsewhere</div>' : '';
+    for (const p of e.slice(0, 1)) h += p.error ? `<div class="err">${esc(p.name)}: no forecast</div>` : `<div class="row" style="gap:22px"><div class="num" style="font-size:64px;width:120px">${dash(p.now && p.now.temp, '°')}</div><div><div style="font-size:28px;font-weight:600">${esc(p.name)}</div><div class="mut" style="font-size:22px">${esc(p.days[0] && p.days[0].sky || '')} · High ${dash(p.days[0] && p.days[0].hi, '°')} Low ${dash(p.days[0] && p.days[0].lo, '°')}</div></div></div>`;
+    if (hasSports) h += `${hasElse ? '<div style="height:1px;background:var(--line)"></div>' : ''}<div class="lab">${esc(S.sports && S.sports.team || 'Sports')} · coming up</div>`;
+    if (hasSports && !mine.length) h += failed(S.sports, 'schedule') || '<div class="err">Nothing scheduled</div>';
+    mine.forEach((g, i) => { h += i === 0 ? `<div class="row" style="gap:14px;align-items:flex-start"><span class="acc" style="padding-top:6px">${sportIcon(g.sport, 34)}</span><div class="grow"><div class="num" style="font-size:40px">${gameLine(g)}</div><div class="${g.live ? 'acc' : 'mut'}" style="font-size:23px">${g.live ? esc(`${g.live.us}–${g.live.them} · ${g.live.detail}`) : esc(g.sport) + ' · ' + (g.over ? (g.result ? 'Final · ' + esc(outcome(g)) : 'Played today' + (g.allDay ? '' : ' ' + time(g.when)) + ' · no score yet') : gameWhen(g) + (g.home ? ' · home' : ''))}</div></div></div>` : `<div class="row between" style="font-size:23px"><span class="row" style="gap:10px"><span class="mut">${sportIcon(g.sport, 24)}</span>${gameLine(g)}</span><span class="${g.over && g.result ? '' : 'mut'}" style="white-space:nowrap">${g.over ? esc(outcome(g)) : gameWhen(g)}</span></div>`; });
+    $('t-else').innerHTML = h;
+  },
+  fsuScreen() {
+    const d = S.sports, bad = failed(d, 'schedules'); if (bad) { $('s-sports').innerHTML = `<div class="tile grow">${bad}</div>`; return; }
+    const mine = d.sports.filter((s) => s.followed && s.next).sort((a, b) => a.next.when - b.next.when)[0], g = mine && mine.next;
+    const mins = g ? Math.round((g.when - Date.now()) / 60000) : 0, wait = mins < 0 ? 'Underway' : mins < 120 ? mins + ' min' : mins < 2880 ? Math.round(mins / 60) + ' hours' : Math.round(mins / 1440) + ' days';
+    const hero = g ? `<div class="lab">Next up · ${esc(mine.name)}</div><div class="num" style="font-size:96px">${gameLine(g)}</div><div style="font-size:32px">${new Date(g.when).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}${g.allDay ? '' : ' · ' + time(g.when)}</div><div style="font-size:26px;color:#f3e6ea">${esc(g.location)}${g.promo ? '<br>' + esc(g.promo) : ''}</div>
+      <div class="push">${mine.live ? `<div class="lab">Live · ${esc(mine.live.detail)}</div><div class="num" style="font-size:110px;color:#e6d3a3">${esc(mine.live.us)}–${esc(mine.live.them)}</div>` : `<div class="lab">${mins < 0 ? 'Status' : 'Starts in'}</div><div class="num" style="font-size:96px;color:#e6d3a3">${wait}</div>`}</div>` : '<div class="lab">Nothing on the schedule for your five right now</div>';
+    // every upcoming event from every sport on one timeline, soonest first, as far out as the two columns hold
+    const PER = 11, ev = d.sports.flatMap((s) => { const up = s.upcoming && s.upcoming.length ? s.upcoming : s.next ? [s.next] : []; return (s.today || []).filter((g) => !up.some((u) => u.when === g.when && u.opponent === g.opponent)).map((g) => ({ ...g, over: true })).concat(up).map((g) => ({ g, s })); }).sort((a, b) => a.g.when - b.g.when).slice(0, PER * 2);
+    const rows = ev.map(({ g, s }) => `<div class="row" style="gap:16px;padding:8px 10px 8px 12px;border-bottom:1px solid var(--line);border-left:5px solid ${g.home ? 'rgb(var(--team-rgb))' : 'transparent'};min-width:0;align-items:flex-start${g.home ? ';background:rgba(var(--team-rgb),.25)' : ''}"><span class="${s.followed ? 'acc' : 'mut'}" style="padding-top:4px">${sportIcon(s.name)}</span><div class="grow"><div class="row between"><span class="num ${s.followed ? 'acc' : ''}" style="font-size:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}</span><span class="${s.followed ? 'acc' : 'mut'}" style="font-size:22px;white-space:nowrap">${g.over ? (g.result ? 'Final · ' + esc(g.result.wl + ' ' + g.result.score) : 'Played today') : gameWhen(g)}</span></div>
+      <div class="${g.home ? '' : 'mut'}" style="font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${g.home ? '<span class="homechip">HOME</span>' : ''}${gameLine(g)}</div></div></div>`).join('') || '<div class="mut">Nothing on the calendar</div>';
+    $('s-sports').innerHTML = `<div class="hero" style="width:700px">${hero.replace('<div class="lab">Next up', `<div style="color:#e6d3a3">${mine ? sportIcon(mine.name, 64) : ''}</div><div class="lab">Next up`)}</div><div class="tile grow" style="display:grid;grid-auto-flow:column;grid-template-rows:repeat(${PER},auto);grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;align-content:start;padding:18px 28px">${rows}</div>`;
+  },
+};
+function render(name) { if (!CFG) return; try { R[name] && R[name](); } catch (e) { console.error(name, e); } }
+
+// ---------- clock, rotation, keys ----------
+function show() {
+  const alerting = Date.now() < alertUntil;
+  document.querySelectorAll('.screen').forEach((el) => el.classList.remove('on'));
+  $(alerting ? 's-alert' : 's-' + SCREENS[current][0]).classList.add('on');
+  $('nav').innerHTML = SCREENS.map((s, i) => `<span data-i="${i}" class="${!alerting && i === current ? 'on' : ''}">${!alerting && i === current ? '●' : '○'} ${s[1]}</span>`).join('') + (paused ? '<span class="acc">paused</span>' : '');
+}
+// How long a screen stays: its own time if one is set, otherwise the default (twice the default for Home).
+const screenMs = (id) => 1000 * ((CFG.screenSeconds || {})[id] || CFG.rotateSeconds * (id === 'home' ? 2 : 1));
+function go(n) { current = (n + SCREENS.length) % SCREENS.length; flipTotal = remaining = screenMs(SCREENS[current][0]); bumped = false; glassMode = ''; show(); drawGlass(); }
+// The hourglass bar in the bottom right: full when a screen arrives, empty when it is about to leave.
+// During a plane alert the bar counts down the alert itself, in its own colour; afterwards it goes back to the screen's time.
+let glassMode = '';
+function drawGlass() {
+  const el = $('glass'), bar = el.firstElementChild, alerting = Date.now() < alertUntil;
+  const mode = alerting ? 'alert' : paused ? 'held' : 'run';
+  const frac = alerting ? (alertUntil - Date.now()) / ALERT_MS : remaining / flipTotal;
+  if (mode !== glassMode) { bar.style.transition = 'none'; bar.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; void bar.offsetWidth; bar.style.transition = ''; glassMode = mode; }
+  else bar.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%';
+  el.className = mode;
+}
+function tick() {
+  const now = new Date();
+  const hm = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).split(' ');
+  $('clock').innerHTML = `${hm[0]}<small>${hm[1] || ''}</small>`;
+  $('date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  // World clock: UTC in 24-hour form, the rest in 12-hour, with the weekday when it is not today's here.
+  const here = now.toLocaleDateString('en-US', { weekday: 'short' });
+  $('world').innerHTML = (CFG.worldClock || []).map((z) => {
+    const utc = z.tz === 'UTC', t = now.toLocaleTimeString('en-US', utc ? { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { timeZone: z.tz, hour: 'numeric', minute: '2-digit' });
+    const day = now.toLocaleDateString('en-US', { timeZone: z.tz, weekday: 'short' });
+    return `<span>${esc(z.name)} <b>${utc ? t + 'Z' : t}</b>${day !== here ? ' ' + day : ''}</span>`;
+  }).join('');
+  if (!CFG.setup.done) return; // the setup message has no screens to rotate
+  const dt = Math.min(5000, Date.now() - lastTick); lastTick = Date.now();
+  if (alertUntil && Date.now() >= alertUntil) {
+    alertUntil = 0;
+    // Back from a plane alert: the screen gets the time it had left. With under 5 seconds left it is topped up to 5,
+    // once; if that happens to the same screen a second time, the board just moves on.
+    if (!paused && remaining < 5000) { if (bumped) return go(current + 1); remaining = 5000; bumped = true; }
+    show();
+  } else if (!paused && !alertUntil) { remaining -= dt; if (remaining <= 0) return go(current + 1); }
+  drawGlass();
+}
+function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = `translate(-50%,-50%) scale(${s})`; }
+function setTheme(t) { if (!THEMES.includes(t)) t = 'dark'; document.body.className = t === 'dark' ? '' : 't-' + t; try { localStorage.setItem('theme', t); } catch (e) { /* private window */ } }
+addEventListener('resize', fit);
+addEventListener('keydown', (e) => {
+  if (!CFG || !CFG.setup.done) return;
+  if (e.key === 'ArrowRight') go(current + 1); else if (e.key === 'ArrowLeft') go(current - 1);
+  else if (e.key === ' ') { paused = !paused; show(); drawGlass(); }
+  else if (e.key === 't') { const cur = document.body.className.replace('t-', '') || 'dark'; setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]); }
+});
+
+// Tapping or clicking a screen's name in the top bar goes straight to it (ends a plane alert too). Rotation carries on from there.
+document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('#nav [data-i]'); if (!el || !CFG) return; alertUntil = 0; go(+el.dataset.i); });
+(async function start() {
+  fit();
+  CFG = await (await fetch('api/config')).json();
+  // first run: the server is still working out location, airport and so on (or something needs setting)
+  if (!CFG.setup.done) {
+    $('nav').innerHTML = ''; $('glass').style.display = 'none';
+    $('screens').innerHTML = `<div class="tile" style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:22px"><div class="num" style="font-size:96px">Big Board</div><div class="mut" style="font-size:34px;max-width:1100px">${CFG.setup.error ? 'Needs a setting: ' + esc(CFG.setup.error) + '.<br>Add it on the add-on\'s Configuration tab, then restart the add-on.' : 'Getting set up…'}</div></div>`;
+    tick(); setInterval(tick, 1000);
+    setTimeout(() => location.reload(), 15000); return;
+  }
+  SCREENS = ALL_SCREENS.filter((x) => CFG.screens.includes(x[0])).map((x) => (x[0] === 'sports' ? [x[0], CFG.sports.short] : x[0] === 'lake' ? [x[0], CFG.lakeName || 'Lake'] : x));
+  document.documentElement.style.setProperty('--team', CFG.sports.color);
+  const rgb = (h) => { const m = h.replace('#', '').match(/^(..)(..)(..)$/); return m ? m.slice(1).map((x) => parseInt(x, 16)).join(',') : '47,74,109'; };
+  document.documentElement.style.setProperty('--team-rgb', rgb(CFG.sports.color));
+  const q = new URLSearchParams(location.search); let saved = null; try { saved = localStorage.getItem('theme'); } catch (e) { /* ignore */ }
+  setTheme(q.get('theme') || saved || 'dark');
+  if (q.has('screen')) { const want = q.get('screen') === 'fsu' ? 'sports' : q.get('screen'); current = Math.max(0, SCREENS.findIndex((s) => s[0] === want)); paused = true; }
+  flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); setInterval(tick, 1000);
+  every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); every('metars', 300); every('climate', 43200); every('lake', 900); every('wxhist', 900); every('sports', 600);
+  R.radar(); setInterval(R.radar, 300000);
+  every('planes', CFG.adsb.configured ? (CFG.adsb.poll || 2) : 3600);
+  if (CFG.adsb.configured) setInterval(() => { if (S.planes && S.planes.planes) document.querySelectorAll('[data-psvg]').forEach((el) => { if (!el.offsetParent) return; const [w, h, b, m, hx] = el.dataset.psvg.split(','); el.innerHTML = planeSvg(+w, +h, b === '1', m || '', hx || null); }); }, 1000); // redraw each second so the arrows move between updates
+})();
