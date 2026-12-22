@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- Score ticker along the bottom during live games, and a box score on the sports screen (line score, win probability, leaders, team stats); last result between games
+- Tides: rise or fall rate at each station, and animated current arrows at inlets and passes from NOAA current predictions
+- Trips from your calendars: Home Assistant calendars or private iCal addresses add the places you're headed, with their forecast, to Elsewhere
+- New light chart-style map behind METARs (choose `satellite` for the old one)
+- Elsewhere shows up to three places; mountain towns use the forecast for their own elevation, marked ≈
+- A place's own nearest weather station is used away from home, with the hourly forecast standing in when its report is blank
+
 ## 0.1.1
 
 - Clock shows seconds

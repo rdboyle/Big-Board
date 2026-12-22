@@ -17,6 +17,9 @@ configuration:
   screen_times:
     name: Screen times
     description: Give any screen its own time in seconds. 0 takes it out of the rotation. Screens are home, planes, metars, radar, tides, today, month, water_wind, lake and sports.
+  metar_map:
+    name: METARs map
+    description: chart (light, like an aeronautical chart; the default) or satellite.
   weatherlink_api_key:
     name: WeatherLink API key
     description: From weatherlink.com, Account, Generate v2 Key. Adds your own Davis station and the Today, Month and Water + wind screens.
@@ -43,6 +46,9 @@ configuration:
   home_tide_station:
     name: Home tide station
     description: The one shown on the home screen. Leave blank for the nearest.
+  current_stations:
+    name: Tidal current stations
+    description: NOAA current prediction stations (such as ACT8716) for the flow arrows on the Tides map. Leave empty to pick passes inside the map automatically.
   lake_name:
     name: Lake or river name
   lake_gauge:
@@ -72,6 +78,9 @@ configuration:
   elsewhere:
     name: Elsewhere
     description: Places to show current weather for, each with a name, latitude and longitude.
+  calendars:
+    name: Calendars for trips
+    description: Home Assistant calendars (calendar.personal) or private iCal addresses. Events in the next 10 days more than 50 miles away add that place's forecast to Elsewhere. Only the place and dates show.
   world_clock:
     name: World clock
     description: Extra clocks under the date, each with a name and a time zone such as Europe/London.

@@ -71,3 +71,31 @@ body.t-christmas{--bg:#0f2a1d;--ink:#f6efe0;--mut:#b8c4b4;--tile:#163726;--line:
 #glass.alert i{background:var(--acc2)}
 
 #nav [data-i]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+
+/* light METARs maps: the base fills the panel, state lines go dark, dots get a white ring */
+.map.light{background:#a9c9e4}
+.map.light img.dim{top:0;height:880px;filter:none}
+.map.m-chart img.dim{filter:saturate(.85) brightness(1.04)}
+.map.light img[src="uslines.svg"]{filter:invert(1) opacity(.55)}
+.map .credit{position:absolute;right:12px;bottom:8px;font-size:14px;color:#2b3a48;opacity:.7}
+
+/* the bottom line: only while a followed game is live */
+#bottomline{position:absolute;left:0;right:0;bottom:0;height:66px;display:none;align-items:center;background:#0c131c;border-top:3px solid var(--team,#2f4a6d);color:#eef2f6;font-family:var(--disp);overflow:hidden;z-index:5}
+body.ticker-on #bottomline{display:flex}
+body.ticker-on main{transform:scale(.962);transform-origin:50% 0}
+body.ticker-on #glass{bottom:69px;height:4px}
+.tk-fixed,.tk-half{display:flex;align-items:center;gap:10px;padding:0 22px;height:100%;flex:none;white-space:nowrap}
+.tk-half{flex:1;border-right:2px solid #233040}.tk-half:last-child{border-right:0}
+.tk-fixed{background:#121c28;box-shadow:12px 0 18px #0c131c}
+.tk-icon{color:#e6d3a3;display:inline-flex}
+.tk-team{font-size:24px;font-weight:600;letter-spacing:.06em;padding:3px 10px;border-radius:5px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.tk-pts{font-size:40px;font-weight:600;min-width:44px;text-align:right;margin-right:8px}
+.tk-det{font-size:24px;color:#ffd27a;margin-left:6px}
+.tk-sit{font-size:22px;color:#b9c4d0;margin-left:auto}
+.tk-roll{flex:1;overflow:hidden;height:100%;display:flex;align-items:center}
+.tk-track{display:inline-block;white-space:nowrap;font-size:26px;padding-left:24px;animation:tk linear infinite}
+.tk-track b{color:#fff;font-weight:600}.tk-dot{color:#e6d3a3;font-size:16px;margin:0 22px;vertical-align:3px}
+@keyframes tk{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+.flowline{stroke-dasharray:10 12;animation:flow 1s linear infinite}
+@keyframes flow{from{stroke-dashoffset:22}to{stroke-dashoffset:0}}

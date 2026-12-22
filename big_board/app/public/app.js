@@ -35,7 +35,8 @@ const failed = (d, what) => (!d ? `<div class="err">Loading ${what}…</div>` : 
 
 // ---------- loading ----------
 async function load(name) {
-  try { S[name] = await (await fetch('api/' + name)).json(); } catch (e) { S[name] = { error: 'server not reachable' }; }
+  const mock = name === 'games' && new URLSearchParams(location.search).get('mock');
+  try { S[name] = await (await fetch('api/' + name + (mock ? '?mock=' + encodeURIComponent(mock) : ''))).json(); } catch (e) { S[name] = { error: 'server not reachable' }; }
   if (name === 'planes') S.planesAt = Date.now();
   render(name);
 }
@@ -56,6 +57,23 @@ function tideAt(hilo, t) {
   for (let i = 0; i < hilo.length - 1; i++) {
     const a = hilo[i], b = hilo[i + 1], ta = parseLocal(a.t), tb = parseLocal(b.t);
     if (t >= ta && t <= tb) return { ft: a.ft + (b.ft - a.ft) * (1 - Math.cos(Math.PI * (t - ta) / (tb - ta))) / 2, rising: b.ft > a.ft, next: b };
+  }
+  return null;
+}
+// How fast the water is rising or falling right now, in feet per hour: the slope of the same curve tideAt draws.
+function tideRate(hilo, t) {
+  for (let i = 0; i < hilo.length - 1; i++) {
+    const a = hilo[i], b = hilo[i + 1], ta = parseLocal(a.t), tb = parseLocal(b.t);
+    if (t >= ta && t <= tb) return (b.ft - a.ft) * Math.PI / 2 * Math.sin(Math.PI * (t - ta) / (tb - ta)) / ((tb - ta) / 3600000);
+  }
+  return null;
+}
+// The tidal current at a pass right now, in knots: + is flood (coming in), − is ebb (going out). Stations that publish only
+// the turning points (slack, strongest flood, strongest ebb) are joined with the same smooth curve as the tides.
+function currentAt(pts, t) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], ta = parseLocal(a.t), tb = parseLocal(b.t);
+    if (t >= ta && t <= tb) return a.v + (b.v - a.v) * (1 - Math.cos(Math.PI * (t - ta) / (tb - ta))) / 2;
   }
   return null;
 }
@@ -156,6 +174,24 @@ function sunTimes(date, lat, lon) {
   const H = Math.acos(cosH) / rad / 360, toMs = (j) => (j - 2440587.5) * 86400000;
   return { rise: new Date(toMs(Jt - H)), set: new Date(toMs(Jt + H)) };
 }
+// Short names for stat categories on the ticker and in the box.
+const statShort = (c) => ({ Points: 'PTS', Rebounds: 'REB', Assists: 'AST', Steals: 'STL', Blocks: 'BLK', 'Passing Yards': 'pass', 'Rushing Yards': 'rush', 'Receiving Yards': 'rec', Hits: 'H', 'Home Runs': 'HR', RBIs: 'RBI', 'Batting Average': 'AVG', Goals: 'G', Saves: 'SV', Kills: 'K', Digs: 'D' }[c] || c);
+// A game's box: score by period, status, win probability when live, each side's leaders and a few team stats.
+function gameBox(x, live) {
+  const per = Math.max(x.us.periods.length, x.them.periods.length), won = !live && x.us.score != null && x.them.score != null ? +x.us.score > +x.them.score : null;
+  // on the team-coloured panel, our own colour bar would vanish, so ours is drawn in the panel's cream
+  const row = (t, mine) => `<div class="row" style="gap:12px;align-items:center"><i style="width:9px;height:46px;border-radius:3px;background:${mine ? '#e6d3a3' : esc(t.color || '#556')};flex:none"></i><div class="grow" style="min-width:0"><span class="num" style="font-size:40px">${esc(t.abbr)}</span> <span style="font-size:20px;opacity:.75">${esc(t.record || '')}</span></div>
+    ${per <= 4 ? Array.from({ length: per }, (_, i) => `<span class="num" style="width:44px;text-align:right;font-size:22px;opacity:.7">${esc(t.periods[i] ?? '')}</span>`).join('') : ''}<span class="num" style="width:96px;text-align:right;font-size:60px;${won === false && mine ? 'opacity:.75' : ''}">${esc(t.score ?? '–')}</span></div>`;
+  const status = live ? `<span class="acc" style="color:#ffd27a">● ${esc(x.detail || 'Live')}</span>${x.situation ? ' · ' + esc(x.situation) : ''}` : `${esc(x.detail || 'Final')}${won != null ? ` · ${won ? 'Win' : 'Loss'}` : ''} · ${new Date(x.date).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}`;
+  const wp = live && x.winPct != null ? `<div style="font-size:19px;display:flex;justify-content:space-between;opacity:.85"><span>${esc(x.us.abbr)} ${x.winPct}%</span><span>Win probability</span><span>${100 - x.winPct}% ${esc(x.them.abbr)}</span></div><div style="height:10px;border-radius:5px;background:${esc(x.them.color || '#556')};overflow:hidden"><div style="height:100%;width:${x.winPct}%;background:#e6d3a3"></div></div>` : '';
+  const leadCol = (t, L) => `<div style="min-width:0"><div class="lab" style="margin-bottom:4px">${esc(t.abbr)} leaders</div>${L.map((l) => `<div style="font-size:21px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="opacity:.7">${esc(statShort(l.cat))}</span> ${esc(l.name)} <b>${esc(l.value)}</b></div>`).join('')}</div>`;
+  const stats = x.stats.map((st) => `<div style="display:grid;grid-template-columns:1fr 1.4fr 1fr;font-size:21px;line-height:1.5"><span class="num" style="font-size:24px">${esc(st.us)}</span><span style="text-align:center;opacity:.75">${esc(st.label)}</span><span class="num" style="font-size:24px;text-align:right">${esc(st.them)}</span></div>`).join('');
+  return `<div class="lab">${live ? 'Live' : 'Last game'} · ${esc(x.sport)}${x.mock ? ' · sample' : ''}</div>
+    <div style="background:rgba(0,0,0,.22);border-radius:12px;padding:14px 18px;display:flex;flex-direction:column;gap:6px">${row(x.us, true)}${row(x.them, false)}</div>
+    <div style="font-size:22px">${status}</div>${wp}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:4px">${leadCol(x.us, x.leaders.us)}${leadCol(x.them, x.leaders.them)}</div>
+    ${stats ? `<div style="margin-top:4px"><div class="lab" style="display:flex;justify-content:space-between"><span>${esc(x.us.abbr)}</span><span>Team stats</span><span>${esc(x.them.abbr)}</span></div>${stats}</div>` : ''}`;
+}
 const lookUp = (p) => (p.alt == null ? '–' : Math.round(Math.atan2(p.alt, p.miles * 5280) * 180 / Math.PI));
 function chime() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(0.15, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 1.2); o.start(); o.stop(a.currentTime + 1.2); } catch (e) { /* sound blocked until the browser allows it */ } }
 
@@ -219,7 +255,7 @@ const R = {
       ${np ? `<div class="chip row" style="left:16px;right:16px;bottom:14px;font-size:22px"><span class="lab" style="color:#e05cff">Heard, no position</span><span>${esc((np.flight || np.hex || '').toUpperCase())} · signal ${dash(np.rssi)} dB</span></div>` : ''}`;
     checkNewPlanes(); if (Date.now() < alertUntil) renderAlert();
   },
-  moon() { R.moonTide(); }, tides() { R.moonTide(); R.tideScreen(); },
+  moon() { R.moonTide(); }, tides() { R.moonTide(); R.tideScreen(); }, flow() { if (S.tides) R.tideScreen(); },
   moonTide() {
     const m = S.moon, t = S.tides; let h = '<div class="lab">Moon</div>';
     if (m && !m.error) {
@@ -260,9 +296,28 @@ const R = {
     const hBox = (left) => ({ x0: left ? hx - 84 : hx + 10, x1: left ? hx - 10 : hx + 84, y0: hy - 16, y1: hy + 16 });
     const hLeft = dots.some((q) => { const b = hBox(false); return q.x + 9 > b.x0 && q.x - 9 < b.x1 && q.y + 9 > b.y0 && q.y - 9 < b.y1; });
     placed.push(hBox(hLeft)); dots.push({ id: '_home', x: hx, y: hy });
+    // Tidal currents at the passes: an arrow pointing the way the water is moving, longer and faster-flowing the stronger it runs,
+    // teal coming in (flood), orange going out (ebb). The station labels keep clear of them.
+    let flows = '';
+    for (const f of ((S.flow || {}).passes || [])) {
+      const v = currentAt(f.pts, Date.now()); if (v == null) continue;
+      const x = (f.lon - G.w) / (G.e - G.w) * 1480, y = (G.n - f.lat) / (G.n - G.s) * 880;
+      if (x < 20 || x > 1460 || y < 20 || y > 860) continue;
+      const kt = Math.abs(v), slack = kt < 0.2, dir = (v >= 0 ? f.floodDir : f.ebbDir) * Math.PI / 180;
+      const col = slack ? '#c9d3dd' : v >= 0 ? '#4fd1c5' : '#f5a65b', L = slack ? 0 : 26 + Math.min(kt, 4) * 16;
+      const dx = Math.sin(dir), dy = -Math.cos(dir), x0 = x - dx * L / 2, y0 = y - dy * L / 2, x1 = x + dx * L / 2, y1 = y + dy * L / 2;
+      const word = slack ? 'slack' : `${kt.toFixed(1)} kt ${v >= 0 ? 'in' : 'out'}`;
+      if (slack) flows += `<circle cx="${x}" cy="${y}" r="9" fill="none" stroke="${col}" stroke-width="3"/>`;
+      else flows += `<path d="M${x0} ${y0}L${x1} ${y1}" stroke="#000" stroke-opacity=".55" stroke-width="11" stroke-linecap="round"/>`
+        + `<path class="flowline" d="M${x0} ${y0}L${x1} ${y1}" stroke="${col}" stroke-width="6" stroke-linecap="round" style="animation-duration:${(1.6 / Math.max(kt, 0.4)).toFixed(2)}s"/>`
+        + `<path d="M${x1 + dx * 14} ${y1 + dy * 14}L${x1 - dy * 10} ${y1 + dx * 10}L${x1 + dy * 10} ${y1 - dx * 10}Z" fill="${col}" stroke="#000" stroke-opacity=".55" stroke-width="2"/>`;
+      const right = dx < 0; // the words go on the tail side
+      flows += `<text x="${right ? x + 16 : x - 16}" y="${y + 34}" text-anchor="${right ? 'start' : 'end'}" font-size="21" font-weight="600" fill="${col}" stroke="#000" stroke-width="4" paint-order="stroke">${word}</text>`;
+      placed.push({ x0: Math.min(x0, x1) - 16, x1: Math.max(x0, x1) + 16, y0: Math.min(y0, y1) - 16, y1: Math.max(y0, y1, y + 40) });
+    }
     for (const s of t.stations) {
       const now = s.hilo.length ? tideAt(s.hilo, Date.now()) : null, x = (s.lon - G.w) / (G.e - G.w) * 1480, y = (G.n - s.lat) / (G.n - G.s) * 880;
-      const diff = now && s.observed ? s.observed.ft - now.ft : null;
+      const diff = now && s.observed ? s.observed.ft - now.ft : null, rate = now ? tideRate(s.hilo, Date.now()) : null;
       const wLab = Math.max(105, s.name.length * 10.5), box = (o) => ({ x0: o.left ? x - 14 - wLab : x + 14, x1: o.left ? x - 14 : x + 14 + wLab, y0: y - 22 + o.dy, y1: y + 40 + o.dy });
       const hits = (b) => placed.filter((p) => b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0).length + dots.filter((q) => q.id !== s.id && q.x + 9 > b.x0 && q.x - 9 < b.x1 && q.y + 9 > b.y0 && q.y - 9 < b.y1).length;
       // the first clear spot around the dot; where stations are packed tight, the spot that overlaps the least
@@ -272,10 +327,10 @@ const R = {
       if (Math.abs(spot.dy) > 36) leaders += `<path d="M${x} ${y}L${spot.left ? x - 12 : x + 12} ${y - 2 + spot.dy + (spot.dy > 0 ? -8 : 40)}" stroke="#fff" stroke-width="1.5" opacity=".7"/>`; // a label pushed far from its dot gets a line to it
       pins += `<div class="pin" style="left:${x}px;top:${y}px;background:#fff"></div><div class="tag" style="left:${spot.left ? x - 14 : x + 14}px;top:${y - 22 + spot.dy}px;${spot.left ? 'transform:translateX(-100%);text-align:right' : ''}">${esc(s.name)}<b>${now ? now.ft.toFixed(1) + ' ft ' + (now.rising ? '↑' : '↓') : '–'}</b></div>`;
       rows += `<div class="row" style="height:74px"><div class="grow"><div style="font-size:23px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}</div><div class="mut" style="font-size:21px">${now ? (now.next.type === 'H' ? 'High ' : 'Low ') + time(parseLocal(now.next.t)) : esc(s.error || 'no data')}</div></div>
-        <div class="num" style="font-size:36px">${now ? now.ft.toFixed(1) : '–'}</div><div class="num acc" style="width:70px;font-size:28px;text-align:right">${diff == null ? '' : (diff >= 0 ? '+' : '−') + Math.abs(diff).toFixed(1)}</div></div>`;
+        <div style="text-align:right"><div class="num" style="font-size:36px;line-height:1">${now ? now.ft.toFixed(1) : '–'}</div>${now ? `<div class="mut" style="font-size:18px;white-space:nowrap">${Math.abs(rate) < 0.05 ? 'turning' : (rate > 0 ? '↑ ' : '↓ ') + Math.abs(rate).toFixed(1) + '/hr'}</div>` : ''}</div><div class="num acc" style="width:70px;font-size:28px;text-align:right">${diff == null ? '' : (diff >= 0 ? '+' : '−') + Math.abs(diff).toFixed(1)}</div></div>`;
     }
-    $('m-tides').innerHTML = pins + `<svg viewBox="0 0 1480 880" style="position:absolute;left:0;top:0;width:1480px;height:880px;pointer-events:none">${leaders}</svg>` + `<div class="pin" style="left:${hx}px;top:${hy}px"></div><div class="tag" style="left:${hLeft ? hx - 14 : hx + 14}px;top:${hy - 12}px;color:var(--acc);${hLeft ? 'transform:translateX(-100%)' : ''}">Home</div>`;
-    $('a-tides').innerHTML = `<div class="card grow"><div class="row between"><div class="lab">Feet above low water</div><div class="lab acc">vs predicted</div></div>${rows}<div class="mut push" style="font-size:21px">The amber number is the live gauge minus the predicted tide: wind, pressure and river flow.</div></div>`;
+    $('m-tides').innerHTML = pins + `<svg viewBox="0 0 1480 880" style="position:absolute;left:0;top:0;width:1480px;height:880px;pointer-events:none">${leaders}${flows}</svg>` + `<div class="pin" style="left:${hx}px;top:${hy}px"></div><div class="tag" style="left:${hLeft ? hx - 14 : hx + 14}px;top:${hy - 12}px;color:var(--acc);${hLeft ? 'transform:translateX(-100%)' : ''}">Home</div>`;
+    $('a-tides').innerHTML = `<div class="card grow"><div class="row between"><div class="lab">Feet above low water</div><div class="lab acc">vs predicted</div></div>${rows}<div class="mut push" style="font-size:21px">The amber number is the live gauge minus the predicted tide: wind, pressure and river flow.${((S.flow || {}).passes || []).length ? ' Arrows are the predicted current at the passes: <span style="color:#4fd1c5">in</span> or <span style="color:#f5a65b">out</span>.' : ''}</div></div>`;
   },
   metars() {
     if (!(CFG.elsewhereCount > 0) && !CFG.screens.includes('sports')) R.airportTile();
@@ -462,11 +517,38 @@ const R = {
     const mine = sp.filter((s) => s.followed).flatMap((s) => { const up = s.upcoming.map((g) => ({ ...g, live: s.live && g === s.upcoming[0] ? s.live : null })); return (s.today || []).filter((g) => !up.some((u) => u.when === g.when && u.opponent === g.opponent)).map((g) => ({ ...g, over: true })).concat(up); }).sort((a, b) => a.when - b.when).slice(0, 3);
     const outcome = (g) => (g.result ? `${g.result.wl} ${g.result.score}` : 'Played today');
     let h = hasElse ? '<div class="lab">Elsewhere</div>' : '';
-    for (const p of e.slice(0, 1)) h += p.error ? `<div class="err">${esc(p.name)}: no forecast</div>` : `<div class="row" style="gap:22px"><div class="num" style="font-size:64px;width:120px">${dash(p.now && p.now.temp, '°')}</div><div><div style="font-size:28px;font-weight:600">${esc(p.name)}</div><div class="mut" style="font-size:22px">${esc(p.days[0] && p.days[0].sky || '')} · High ${dash(p.days[0] && p.days[0].hi, '°')} Low ${dash(p.days[0] && p.days[0].lo, '°')}</div></div></div>`;
+    // one place gets the big row; two or more get compact rows so Highlands and a trip city both fit
+    const many = e.length > 1;
+    // a trip from the calendar shows its dates and the forecast for its first day still ahead
+    const wd = (d) => new Date(d + 'T12:00').toLocaleDateString('en-US', { weekday: 'short' });
+    const tripLine = (p) => {
+      const t = p.trip, today = new Date().toLocaleDateString('en-CA'), first = t.from > today ? t.from : today;
+      const span = t.from === t.to ? wd(t.from) : `${wd(t.from)}–${wd(t.to)}`, d = (p.days || []).find((x) => x.date === first);
+      return `<span class="acc">${t.from <= today ? 'Now' : span}</span> · ` + (d ? `${esc(d.sky || '')} · ${dash(d.hi, '°')}/${dash(d.lo, '°')}${d.pop ? ' · ' + d.pop + '%' : ''}` : 'past the forecast');
+    };
+    for (const p of e.slice(0, 3)) h += p.error ? `<div class="err">${esc(p.name)}: no forecast</div>` : `<div class="row" style="gap:${many ? 16 : 22}px"><div class="num" style="font-size:${many ? 46 : 64}px;width:${many ? 88 : 120}px">${p.now && p.now.estimated ? '<small class="mut" style="font-size:.5em">≈</small>' : ''}${dash(p.now && p.now.temp, '°')}</div><div style="min-width:0"><div style="font-size:${many ? 24 : 28}px;font-weight:600">${esc(p.name)}</div><div class="mut" style="font-size:${many ? 19 : 22}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.trip ? tripLine(p) : `${esc(p.days[0] && p.days[0].sky || '')} · High ${dash(p.days[0] && p.days[0].hi, '°')} Low ${dash(p.days[0] && p.days[0].lo, '°')}`}</div></div></div>`;
+    if (hasElse && !e.length && Array.isArray(S.elsewhere)) h += '<div class="mut" style="font-size:22px">No trips on the calendar</div>';
     if (hasSports) h += `${hasElse ? '<div style="height:1px;background:var(--line)"></div>' : ''}<div class="lab">${esc(S.sports && S.sports.team || 'Sports')} · coming up</div>`;
     if (hasSports && !mine.length) h += failed(S.sports, 'schedule') || '<div class="err">Nothing scheduled</div>';
     mine.forEach((g, i) => { h += i === 0 ? `<div class="row" style="gap:14px;align-items:flex-start"><span class="acc" style="padding-top:6px">${sportIcon(g.sport, 34)}</span><div class="grow"><div class="num" style="font-size:40px">${gameLine(g)}</div><div class="${g.live ? 'acc' : 'mut'}" style="font-size:23px">${g.live ? esc(`${g.live.us}–${g.live.them} · ${g.live.detail}`) : esc(g.sport) + ' · ' + (g.over ? (g.result ? 'Final · ' + esc(outcome(g)) : 'Played today' + (g.allDay ? '' : ' ' + time(g.when)) + ' · no score yet') : gameWhen(g) + (g.home ? ' · home' : ''))}</div></div></div>` : `<div class="row between" style="font-size:23px"><span class="row" style="gap:10px"><span class="mut">${sportIcon(g.sport, 24)}</span>${gameLine(g)}</span><span class="${g.over && g.result ? '' : 'mut'}" style="white-space:nowrap">${g.over ? esc(outcome(g)) : gameWhen(g)}</span></div>`; });
     $('t-else').innerHTML = h;
+  },
+  games() { R.ticker(); R.fsuScreen(); },
+  // The bottom line: a bar across every screen while a followed game is live. One game scrolls its extras; two sit side by side.
+  ticker() {
+    const live = (S.games && S.games.live) || [], el = $('bottomline');
+    document.body.classList.toggle('ticker-on', live.length > 0);
+    if (!live.length) { el.innerHTML = ''; return; }
+    const chip = (t) => `<span class="tk-team" style="background:${esc(t.color || '#445')}">${esc(t.abbr)}</span><span class="tk-pts">${esc(t.score ?? '')}</span>`;
+    const head = (x) => `<span class="tk-icon">${sportIcon(x.sport, 30)}</span>${chip(x.us)}${chip(x.them)}<span class="tk-det">${esc(x.detail || '')}</span>`;
+    if (live.length > 1) { el.innerHTML = live.slice(0, 2).map((x) => `<div class="tk-half">${head(x)}${x.situation ? `<span class="tk-sit">${esc(x.situation)}</span>` : x.winPct != null ? `<span class="tk-sit">Win ${x.winPct}%</span>` : ''}</div>`).join(''); return; }
+    const x = live[0], bits = [];
+    if (x.situation) bits.push(esc(x.situation));
+    if (x.winPct != null) bits.push(`${esc(x.us.abbr)} win probability <b>${x.winPct}%</b>`);
+    for (const [who, L] of [[x.us.abbr, x.leaders.us], [x.them.abbr, x.leaders.them]]) if (L.length) bits.push(`<b>${esc(who)}</b> ${L.map((l) => `${esc(l.name)} <b>${esc(l.value)}</b> ${esc(statShort(l.cat))}`).join(' · ')}`);
+    for (const st of x.stats.slice(0, 4)) bits.push(`${esc(st.label)} ${esc(st.us)}–${esc(st.them)}`);
+    const roll = bits.join('<span class="tk-dot">◆</span>');
+    el.innerHTML = `<div class="tk-fixed">${head(x)}</div><div class="tk-roll"><div class="tk-track" style="animation-duration:${Math.max(25, roll.length / 14)}s">${roll}<span class="tk-dot">◆</span>${roll}<span class="tk-dot">◆</span></div></div>`;
   },
   fsuScreen() {
     const d = S.sports, bad = failed(d, 'schedules'); if (bad) { $('s-sports').innerHTML = `<div class="tile grow">${bad}</div>`; return; }
@@ -478,7 +560,12 @@ const R = {
     const PER = 11, ev = d.sports.flatMap((s) => { const up = s.upcoming && s.upcoming.length ? s.upcoming : s.next ? [s.next] : []; return (s.today || []).filter((g) => !up.some((u) => u.when === g.when && u.opponent === g.opponent)).map((g) => ({ ...g, over: true })).concat(up).map((g) => ({ g, s })); }).sort((a, b) => a.g.when - b.g.when).slice(0, PER * 2);
     const rows = ev.map(({ g, s }) => `<div class="row" style="gap:16px;padding:8px 10px 8px 12px;border-bottom:1px solid var(--line);border-left:5px solid ${g.home ? 'rgb(var(--team-rgb))' : 'transparent'};min-width:0;align-items:flex-start${g.home ? ';background:rgba(var(--team-rgb),.25)' : ''}"><span class="${s.followed ? 'acc' : 'mut'}" style="padding-top:4px">${sportIcon(s.name)}</span><div class="grow"><div class="row between"><span class="num ${s.followed ? 'acc' : ''}" style="font-size:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}</span><span class="${s.followed ? 'acc' : 'mut'}" style="font-size:22px;white-space:nowrap">${g.over ? (g.result ? 'Final · ' + esc(g.result.wl + ' ' + g.result.score) : 'Played today') : gameWhen(g)}</span></div>
       <div class="${g.home ? '' : 'mut'}" style="font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${g.home ? '<span class="homechip">HOME</span>' : ''}${gameLine(g)}</div></div></div>`).join('') || '<div class="mut">Nothing on the calendar</div>';
-    $('s-sports').innerHTML = `<div class="hero" style="width:700px">${hero.replace('<div class="lab">Next up', `<div style="color:#e6d3a3">${mine ? sportIcon(mine.name, 64) : ''}</div><div class="lab">Next up`)}</div><div class="tile grow" style="display:grid;grid-auto-flow:column;grid-template-rows:repeat(${PER},auto);grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;align-content:start;padding:18px 28px">${rows}</div>`;
+    // Left panel: a live game's box score; otherwise the next game (compact, with its countdown) over the last game's final.
+    const GM = S.games || {}, liveG = (GM.live || [])[0], lastG = GM.last;
+    const nextCompact = g ? `<div class="row" style="gap:18px;align-items:flex-start"><div style="color:#e6d3a3;padding-top:4px">${sportIcon(mine.name, 46)}</div><div class="grow" style="min-width:0"><div class="lab">Next up · ${esc(mine.name)}</div><div class="num" style="font-size:50px;line-height:1.05">${gameLine(g)}</div><div style="font-size:23px">${new Date(g.when).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}${g.allDay ? '' : ' · ' + time(g.when)}${g.home ? ' · home' : ''}</div></div><div style="text-align:right;flex:none"><div class="lab">${mins < 0 ? 'Status' : 'Starts in'}</div><div class="num" style="font-size:40px;color:#e6d3a3">${wait}</div></div></div>` : '';
+    const heroHtml = liveG ? gameBox(liveG, true) : lastG ? nextCompact + (nextCompact ? '<div style="height:1px;background:rgba(255,255,255,.25);margin:6px 0"></div>' : '') + gameBox(lastG, false)
+      : hero.replace('<div class="lab">Next up', `<div style="color:#e6d3a3">${mine ? sportIcon(mine.name, 64) : ''}</div><div class="lab">Next up`);
+    $('s-sports').innerHTML = `<div class="hero" style="width:700px;gap:12px">${heroHtml}</div><div class="tile grow" style="display:grid;grid-auto-flow:column;grid-template-rows:repeat(${PER},auto);grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;align-content:start;padding:18px 28px">${rows}</div>`;
   },
 };
 function render(name) { if (!CFG) return; try { R[name] && R[name](); } catch (e) { console.error(name, e); } }
@@ -552,6 +639,8 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
     setTimeout(() => location.reload(), 15000); return;
   }
   SCREENS = ALL_SCREENS.filter((x) => CFG.screens.includes(x[0])).map((x) => (x[0] === 'sports' ? [x[0], CFG.sports.short] : x[0] === 'lake' ? [x[0], CFG.lakeName || 'Lake'] : x));
+  // the METARs map's base: satellite (dark), or a light chart-style or sectional map
+  if (CFG.metarMap !== 'satellite') { const m = $('m-cats'); m.classList.add('light', 'm-' + CFG.metarMap); m.querySelector('img.dim').src = 'img/base-us-' + CFG.metarMap; m.insertAdjacentHTML('beforeend', '<div class="credit">Map: Esri, US National Park Service</div>'); }
   document.documentElement.style.setProperty('--team', CFG.sports.color);
   const rgb = (h) => { const m = h.replace('#', '').match(/^(..)(..)(..)$/); return m ? m.slice(1).map((x) => parseInt(x, 16)).join(',') : '47,74,109'; };
   document.documentElement.style.setProperty('--team-rgb', rgb(CFG.sports.color));
@@ -559,7 +648,7 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
   setTheme(q.get('theme') || saved || 'dark');
   if (q.has('screen')) { const want = q.get('screen') === 'fsu' ? 'sports' : q.get('screen'); current = Math.max(0, SCREENS.findIndex((s) => s[0] === want)); paused = true; }
   flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); onTheSecond(tick);
-  every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); every('metars', 300); every('climate', 43200); every('lake', 900); every('wxhist', 900); every('sports', 600);
+  every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); every('climate', 43200); every('lake', 900); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
   R.radar(); setInterval(R.radar, 300000);
   setInterval(() => render('sports'), 30000); // keeps the next-game countdown current
   every('planes', CFG.adsb.configured ? (CFG.adsb.poll || 2) : 3600);

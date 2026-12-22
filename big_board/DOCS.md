@@ -28,6 +28,7 @@ Everything below is optional. Leave a field blank to use the automatic choice.
     seconds: 0
   ```
 
+- **METARs map:** `chart` (the default: light, in the style of an aeronautical chart) or `satellite`.
 - **World clock:** extra clocks under the date, each with a name and a time zone name such as `Europe/London`.
 
 ### Your weather station (Davis WeatherLink)
@@ -48,6 +49,8 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 
 **Home tide station:** the one shown on the home screen. Blank picks the nearest.
 
+**Flow:** each station shows how fast the water is rising or falling. Arrows on the map show NOAA's predicted current at inlets and passes, teal coming in and orange going out, longer and faster the stronger it runs. Up to six passes inside the map are picked automatically; list **Tidal current stations** (such as `ACT8716`) to choose them yourself.
+
 ### Lake or river
 
 **Gauge:** the code from water.noaa.gov, such as `CLPF1`. Give it a name to show. Rain comes from your Davis station once it has a week of history, otherwise from your airport.
@@ -59,6 +62,17 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 - **Screen label** and **Team colour:** what the screen is called in the top bar, and the colour of its panel and HOME tags.
 - **ESPN team ID:** the number in the team's ESPN address (`espn.com/college-football/team/_/id/52/...` is 52). Adds live scores for football, basketball, baseball, softball, soccer and volleyball.
 - **Home city:** games played here are marked HOME. Blank works it out from the calendar.
+
+With an ESPN team ID, a score ticker runs along the bottom of every screen during a live game, and the sports screen shows a box score: line score, win probability, leaders and team stats. Between games it shows the last result. To preview the ticker without a game on, open the board with `?mock=live` (or `?mock=live2` for two games) at the end of its address.
+
+### Elsewhere and trips
+
+- **Elsewhere:** places to show current weather for, each with a name, latitude and longitude. A place far above or below its nearest weather station (a mountain town) shows the forecast temperature for the place, marked ≈.
+- **Calendars for trips:** events in the next 10 days with a location more than 50 miles from home add that place, its dates and its forecast to the Elsewhere tile. Only the place and dates are shown, never the event's title. Online-meeting links are ignored. Each entry is either:
+  - a Home Assistant calendar, such as `calendar.personal`. Add your Google accounts under Settings, Devices & services, **Google Calendar** first (once per account), then list each calendar here.
+  - a private iCal address. In Google Calendar on the web, open the calendar's Settings, then **Secret address in iCal format**. Anyone with this address can read the calendar, so keep it private.
+
+  Places are looked up with OpenStreetMap once and remembered in `geocode.json`. Forecasts are for US places.
 
 ## Files and history
 

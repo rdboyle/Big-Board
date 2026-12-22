@@ -1,5 +1,5 @@
 name: Big Board
-version: "0.1.1"
+version: "0.2.0"
 slug: big_board
 description: A wall display for a TV or spare screen. Weather, planes overhead, airport conditions, radar, tides, a lake gauge and your team's schedule.
 url: https://github.com/rdboyle/big-board
@@ -30,6 +30,8 @@ options:
   adsb_public_networks: true
   ring_miles: 10
   tide_stations: []
+  current_stations: []
+  calendars: []
   sports_follow: []
   elsewhere: []
   world_clock:
@@ -41,6 +43,7 @@ schema:
   longitude: float?
   airport: str?
   rotate_seconds: int(5,900)
+  metar_map: list(chart|satellite)?
   screen_times:
     - screen: list(home|planes|metars|radar|tides|today|month|water_wind|lake|sports)
       seconds: int(0,900)
@@ -54,6 +57,8 @@ schema:
   tide_stations:
     - str
   home_tide_station: str?
+  current_stations:
+    - str
   lake_name: str?
   lake_gauge: str?
   sports_calendar_rss: url?
@@ -68,6 +73,8 @@ schema:
     - name: str
       latitude: float
       longitude: float
+  calendars:
+    - str
   world_clock:
     - name: str
       timezone: str

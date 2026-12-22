@@ -30,12 +30,14 @@ function fromOptions(o) {
   const up = (v) => (str(v) ? str(v).toUpperCase() : undefined);
   return {
     home: { name: str(o.home_name), lat: num(o.latitude), lon: num(o.longitude), station: up(o.airport) },
-    rotateSeconds: num(o.rotate_seconds),
+    rotateSeconds: num(o.rotate_seconds), metarMap: str(o.metar_map),
     screenSeconds: (() => { const r = {}; for (const x of Array.isArray(o.screen_times) ? o.screen_times : []) if (x && str(x.screen) && isFinite(x.seconds)) r[SCREEN_KEY[x.screen.trim().toLowerCase()] || x.screen.trim().toLowerCase()] = x.seconds; return Object.keys(r).length ? r : undefined; })(),
     weatherlink: { apiKey: str(o.weatherlink_api_key), apiSecret: str(o.weatherlink_api_secret), stationId: str(o.weatherlink_station_id) },
     climateStation: up(o.climate_station),
     adsb: { url: str(o.adsb_receiver_url), ringMiles: num(o.ring_miles), networks: o.adsb_public_networks === false ? [] : undefined },
     tideStations: list(o.tide_stations, (x) => str(String(x))),
+    currentStations: list(o.current_stations, (x) => str(String(x))),
+    calendars: list(o.calendars, (x) => str(String(x))),
     homeTideStation: str(o.home_tide_station),
     lake: str(o.lake_gauge) ? { name: str(o.lake_name) || up(o.lake_gauge), gauge: up(o.lake_gauge) } : undefined,
     sportsFeed: str(o.sports_calendar_rss), sportsTeamName: str(o.sports_team_name), sportsShortName: str(o.sports_short_name),
@@ -267,10 +269,15 @@ async function weather(place) {
   const p = place || CFG.home;
   return cached(`wx:${p.lat},${p.lon}`, 120, async () => {
     // The forecast and the station are fetched separately, so one failing does not blank the other.
-    let fc = { properties: { periods: [] } }, forecastError = null;
+    let fc = { properties: { periods: [] } }, forecastError = null, nearest = null, stElev = null, ptHourly = null;
     try {
       const pt = await cached(`pt:${p.lat},${p.lon}`, 86400, () => getJson(`https://api.weather.gov/points/${p.lat},${p.lon}`));
+      // a place away from home gets its own nearest observing station, not the home airport
+      if (p !== CFG.home && !p.station) {
+        try { const st = await cached(`obs:${p.lat},${p.lon}`, 7 * 86400, () => getJson(pt.properties.observationStations)); nearest = (st.features || []).map((f) => f.properties.stationIdentifier)[0] || null; } catch (e) { /* forecast still works */ }
+      }
       fc = await cached(`fc:${p.lat},${p.lon}`, 900, () => getJson(pt.properties.forecast));
+      ptHourly = pt.properties.forecastHourly;
     } catch (e) { forecastError = String(e.message || e); }
     const days = [];
     for (const per of fc.properties.periods) {
@@ -283,10 +290,11 @@ async function weather(place) {
       else { d.lo = per.temperature; if (!d.sky) d.sky = per.shortForecast; }
     }
     let now = null;
-    const st = p.station || CFG.home.station;
+    const st = p.station || (p === CFG.home ? CFG.home.station : nearest);
     if (st) {
       try {
         const o = (await getJson(`https://api.weather.gov/stations/${st}/observations/latest`)).properties;
+        stElev = o.elevation && o.elevation.value;
         now = {
           station: st, time: o.timestamp, sky: o.textDescription,
           temp: cToF(o.temperature.value), dew: cToF(o.dewpoint.value), feels: cToF(o.heatIndex.value ?? o.windChill.value ?? o.temperature.value),
@@ -310,6 +318,17 @@ async function weather(place) {
           }
         } catch (e) { /* keep what we had */ }
       }
+    }
+    // Away from home, a station much higher or lower than the place (a valley airport for a mountain town) misleads:
+    // use the Weather Service's current-hour forecast for the place itself instead, and say it is an estimate.
+    if (p !== CFG.home && ptHourly && (!now || now.error || now.temp == null || (stElev != null))) {
+      try {
+        const hr = await cached(`hr:${p.lat},${p.lon}`, 1800, () => getJson(ptHourly)), here = hr.properties.elevation && hr.properties.elevation.value;
+        const cur = (hr.properties.periods || []).find((x) => Date.parse(x.endTime) > Date.now());
+        // the station's report came back blank: the current-hour forecast stands in, marked as an estimate
+        if (cur && (!now || now.error || now.temp == null)) now = { ...(now && !now.error ? now : {}), temp: cur.temperature, sky: (now && now.sky) || cur.shortForecast, estimated: true, note: 'station report blank; hourly forecast' };
+        else if (cur && here != null && stElev != null && Math.abs(here - stElev) > 300) now = { ...now, temp: cur.temperature, feels: cur.temperature, dew: null, humidity: null, sky: cur.shortForecast, estimated: true, note: `${Math.round(here * 3.281).toLocaleString()} ft forecast; ${now.station} is at ${Math.round(stElev * 3.281).toLocaleString()} ft` };
+      } catch (e) { /* keep the station reading */ }
     }
     // If a Davis station is set up for this place, its readings replace the airport's. The sky
     // description still comes from the airport, since a home station does not report one.
@@ -425,6 +444,157 @@ function lakeRanges(h) {
 
 // A lake or river level from a National Water Prediction Service gauge, with daily rain from your Davis station when it
 // has a week of history, otherwise from the airport.
+// ---------- tidal currents at the passes (NOAA current predictions) ----------
+// Stations come from settings (currentStations) or are picked inside the tide map: up to six, spread out, preferring
+// entrances, passes and inlets, where the water moving in and out of a bay is fastest.
+async function currentStationList() {
+  if (!CFG.tideBox) return [];
+  const want = (CFG.currentStations || []).map(String);
+  const file = path.join(DATA, 'current-stations.json');
+  let all = null; try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); if (Date.now() - c.t < 30 * 86400000) all = c.list; } catch (e) { /* first run */ }
+  if (!all) {
+    const j = await getJson('https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=currentpredictions');
+    const seen = new Set(); all = [];
+    for (const x of j.stations || []) if (!seen.has(x.id)) { seen.add(x.id); all.push({ id: x.id, name: x.name, lat: x.lat, lon: x.lng, bin: x.currbin }); }
+    try { fs.writeFileSync(file, JSON.stringify({ t: Date.now(), list: all })); } catch (e) { /* optional */ }
+  }
+  if (want.length) return want.map((id) => all.find((x) => x.id === id)).filter(Boolean);
+  const B = CFG.tideBox, inBox = all.filter((x) => x.lat > B.s && x.lat < B.n && x.lon > B.w && x.lon < B.e);
+  const score = (x) => (/entrance|pass\b|inlet|approach/i.test(x.name) ? 0 : 1);
+  return inBox.sort((a, b) => score(a) - score(b)); // candidates in order; flow() keeps the first that answer, spread out
+}
+const shortCurrent = (n) => n.replace(/\s*\(.*?\)\s*/g, ' ').replace(/,?\s*(midchannel|marker '?\w+'?)$/i, '').replace(/\s+/g, ' ').trim();
+async function flow() {
+  if (!(CFG.tideStations || []).length) return { configured: false, passes: [] };
+  return cached('flow', 3600, async () => {
+    const list = await currentStationList(), d0 = new Date(); d0.setHours(0, 0, 0, 0), chosen = (CFG.currentStations || []).length > 0;
+    const passes = [];
+    for (const x of list) {
+      if (passes.length >= 6) break;
+      if (!chosen && passes.some((p) => Math.abs(p.lat - x.lat) < 0.45 && Math.abs(p.lon - x.lon) < 0.45)) continue;
+      try {
+        const j = await getJson(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions&station=${x.id}&begin_date=${ymd(d0)}&range=60&interval=30&units=english&time_zone=lst_ldt&format=json&application=big-board`);
+        const pts = ((j.current_predictions || {}).cp || []).map((p) => ({ t: p.Time, v: +p.Velocity_Major, type: p.Type || null }));
+        const any = ((j.current_predictions || {}).cp || [])[0];
+        if (pts.length) passes.push({ id: x.id, name: shortCurrent(x.name), lat: x.lat, lon: x.lon, floodDir: any.meanFloodDir, ebbDir: any.meanEbbDir, events: !!any.Type, pts });
+      } catch (e) { /* that station has no predictions now: try the next one */ }
+    }
+    return { time: new Date().toISOString(), passes: passes.sort((a, b) => a.lon - b.lon) };
+  });
+}
+
+// ---------- trips from calendars ----------
+// Calendars are Home Assistant calendar entities (calendar.xxx, read through the Supervisor) or private iCal links (https://…ics).
+// Events in the next ten days with a location more than 50 miles from home become trips on the Elsewhere tile, with that place's
+// forecast for the days of the trip. Only the place and the dates are shown, never the event's title.
+function icsEvents(text) {
+  const lines = text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/), out = [];
+  let ev = null;
+  const when = (line) => {
+    const [k, v] = [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim()];
+    const m = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?/); if (!m) return null;
+    if (!m[4]) return { date: `${m[1]}-${m[2]}-${m[3]}`, allDay: true };
+    if (m[7]) return { t: Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) };
+    // a local time in the event's own zone: close enough for picking a day, so read it as the board's local time
+    return { t: new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime(), tz: (k.match(/TZID=([^;:]+)/) || [])[1] };
+  };
+  for (const line of lines) {
+    if (line === 'BEGIN:VEVENT') ev = {};
+    else if (line === 'END:VEVENT') { if (ev && ev.start && ev.location) out.push(ev); ev = null; }
+    else if (ev) {
+      if (/^DTSTART[:;]/.test(line)) ev.start = when(line);
+      else if (/^DTEND[:;]/.test(line)) ev.end = when(line);
+      else if (/^LOCATION[:;]/.test(line)) ev.location = line.slice(line.indexOf(':') + 1).replace(/\\([,;\\])/g, '$1').replace(/\\n/gi, ', ').trim();
+      else if (/^STATUS:CANCELLED/.test(line)) ev.cancelled = true;
+    }
+  }
+  return out.filter((e) => !e.cancelled && e.location);
+}
+const dayOf = (w) => (w.date || new Date(w.t).toLocaleDateString('en-CA')); // YYYY-MM-DD, local
+async function calendarEvents(from, to) {
+  const evs = [];
+  for (const c of CFG.calendars || []) {
+    try {
+      if (/^calendar\./.test(c)) {
+        if (!process.env.SUPERVISOR_TOKEN) continue;
+        const j = await getJson(`http://supervisor/core/api/calendars/${encodeURIComponent(c)}?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`, { Authorization: 'Bearer ' + process.env.SUPERVISOR_TOKEN });
+        for (const e of j) if (e.location) evs.push({ location: e.location, start: e.start.date ? { date: e.start.date, allDay: true } : { t: Date.parse(e.start.dateTime) }, end: e.end && (e.end.date ? { date: e.end.date, allDay: true } : { t: Date.parse(e.end.dateTime) }) });
+      } else if (/^(https?|webcal):\/\//.test(c)) {
+        const r = await fetch(c.replace(/^webcal:/, 'https:'), { headers: UA, signal: AbortSignal.timeout(20000) });
+        if (!r.ok) throw new Error(`${r.status} from calendar`);
+        for (const e of icsEvents(await r.text())) {
+          const st = e.start.t ?? Date.parse(e.start.date + 'T12:00'), en = e.end ? (e.end.t ?? Date.parse(e.end.date + 'T00:00') - 1) : st;
+          if (en >= from.getTime() && st <= to.getTime()) evs.push(e);
+        }
+      }
+    } catch (e) { console.log('calendar', c.slice(0, 40), String(e.message || e)); }
+  }
+  return evs;
+}
+// Where an event's location is: OpenStreetMap's search for the whole text, then for shorter tails of it ("Highlands, NC"),
+// remembered in the data folder so each place is looked up once.
+const GEO_FILE = () => path.join(DATA, 'geocode.json');
+let GEO = null, geoLast = 0;
+async function geocode(text) {
+  if (!GEO) { try { GEO = JSON.parse(fs.readFileSync(GEO_FILE(), 'utf8')); } catch (e) { GEO = {}; } }
+  const key = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (key in GEO) return GEO[key];
+  if (/^https?:|zoom\.us|meet\.google|teams\.microsoft|webex/i.test(key)) return (GEO[key] = null);
+  const parts = text.split(',').map((x) => x.trim()).filter(Boolean), tries = [];
+  for (let i = 0; i < parts.length - 1; i++) tries.push(parts.slice(i).join(', '));
+  if (!tries.length) tries.push(text);
+  let hit = null;
+  for (const q of tries.slice(0, 3)) {
+    const wait = geoLast + 1100 - Date.now(); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); // their limit: one a second
+    geoLast = Date.now();
+    try {
+      const j = await getJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&countrycodes=us&q=${encodeURIComponent(q)}`, { 'User-Agent': 'big-board/0.2 (https://github.com/rdboyle/big-board)' });
+      if (j[0]) {
+        const a = j[0].address || {}, town = a.city || a.town || a.village || a.hamlet || a.county || j[0].name;
+        const ST = (a['ISO3166-2-lvl4'] || '').replace('US-', '');
+        hit = { lat: +(+j[0].lat).toFixed(4), lon: +(+j[0].lon).toFixed(4), name: town + (ST ? ', ' + ST : '') };
+        break;
+      }
+    } catch (e) { return null; } // try again next time rather than remembering a failure
+  }
+  GEO[key] = hit;
+  try { fs.writeFileSync(GEO_FILE(), JSON.stringify(GEO)); } catch (e) { /* optional */ }
+  return hit;
+}
+async function trips() {
+  if (!(CFG.calendars || []).length) return [];
+  return cached('trips', 1800, async () => {
+    const from = new Date(); from.setHours(0, 0, 0, 0);
+    const to = new Date(from.getTime() + 10 * 86400000), found = [];
+    for (const e of await calendarEvents(from, to)) {
+      const g = await geocode(e.location); if (!g) continue;
+      if (milesAndBearing(CFG.home.lat, CFG.home.lon, g.lat, g.lon).miles < 50) continue;
+      const d0 = dayOf(e.start), d1 = e.end ? (e.end.allDay ? new Date(Date.parse(e.end.date + 'T12:00') - 86400000).toLocaleDateString('en-CA') : dayOf(e.end)) : d0;
+      const near = found.find((x) => milesAndBearing(x.lat, x.lon, g.lat, g.lon).miles < 25);
+      if (near) { if (d0 < near.from) near.from = d0; if (d1 > near.to) near.to = d1; }
+      else found.push({ ...g, from: d0, to: d1 < d0 ? d0 : d1 });
+    }
+    return found.sort((a, b) => (a.from < b.from ? -1 : 1));
+  });
+}
+async function elsewhere() {
+  const fixed = CFG.elsewhere || [];
+  let tr = []; try { tr = await trips(); } catch (e) { /* the fixed places still show */ }
+  // a trip to a place already listed marks that place; others are added after the fixed ones
+  const places = fixed.map((p) => ({ ...p })), today = new Date().toLocaleDateString('en-CA');
+  for (const t of tr) {
+    if (t.to < today) continue;
+    const same = places.find((p) => milesAndBearing(p.lat, p.lon, t.lat, t.lon).miles < 25);
+    if (same) same.trip = same.trip || { from: t.from, to: t.to };
+    else places.push({ name: t.name, lat: t.lat, lon: t.lon, trip: { from: t.from, to: t.to } });
+  }
+  // trips come first, soonest first, so they are not the ones cut when the tile fills
+  places.sort((a, b) => (a.trip ? 0 : 1) - (b.trip ? 0 : 1) || (a.trip && b.trip ? (a.trip.from < b.trip.from ? -1 : 1) : 0));
+  return Promise.all(places.map(async (p) => {
+    try { const w = await weather(p); return { ...w, name: p.name, trip: p.trip || null }; } catch (e) { return { name: p.name, trip: p.trip || null, error: String(e.message || e) }; }
+  }));
+}
+
 async function lake() {
   if (!CFG.lake || !CFG.lake.gauge) return { configured: false, level: [], rain: [] };
   return cached('lake', 900, async () => {
@@ -493,6 +663,87 @@ async function liveScore(espnPath) {
     return { us: sc(us), them: sc(them), detail: st.shortDetail || st.detail || 'In progress' };
   }
   return null;
+}
+// ---------- live and recent games (ESPN) ----------
+// For each followed sport ESPN covers: the team's schedule says which game is live and which finished last; the game's
+// summary has the score, period and clock, each side's leaders, team stats and win probability.
+const STAT_PICK = {
+  basketball: ['Field Goal %', 'Three Point %', 'Rebounds', 'Assists', 'Turnovers'],
+  football: ['Total Yards', 'Passing', 'Rushing', 'Turnovers', '1st Downs', 'Possession'],
+  baseball: ['Hits', 'Errors', 'Home Runs', 'Walks', 'Strikeouts'],
+  soccer: ['Shots', 'On Goal', 'Possession', 'Corner Kicks', 'Saves'],
+  volleyball: ['Kills', 'Aces', 'Blocks', 'Digs', 'Hitting %'],
+};
+function summarize(j, sportName, espnPath) {
+  const c = j.header.competitions[0], st = c.status.type, id = String(CFG.sportsTeamId);
+  const usC = c.competitors.find((x) => String(x.team.id) === id) || c.competitors[0], themC = c.competitors.find((x) => x !== usC);
+  const side = (x) => ({ abbr: x.team.abbreviation, name: x.team.shortDisplayName || x.team.displayName, score: x.score ?? null, color: x.team.color ? '#' + x.team.color : null,
+    record: (x.record || []).map((r) => r.summary || r.displayValue)[0] || null, periods: (x.linescores || []).map((l) => l.displayValue ?? l.value) });
+  const lead = (teamId) => { const L = (j.leaders || []).find((l) => String(l.team && l.team.id) === String(teamId)); return L ? L.leaders.slice(0, 3).map((cat) => cat.leaders && cat.leaders[0] ? { cat: cat.displayName, short: cat.shortDisplayName || cat.abbreviation || cat.displayName, name: cat.leaders[0].athlete.shortName || cat.leaders[0].athlete.displayName, value: cat.leaders[0].displayValue } : null).filter(Boolean) : []; };
+  const kind = espnPath.split('/')[0], want = STAT_PICK[kind] || [];
+  const tStats = (teamId) => { const t = ((j.boxscore || {}).teams || []).find((x) => String(x.team.id) === String(teamId)); return new Map(((t && t.statistics) || []).map((x) => [x.label, x.displayValue])); };
+  const su = tStats(usC.team.id), sh = tStats(themC.team.id);
+  let labels = want.filter((l) => su.has(l)); if (!labels.length) labels = [...su.keys()].slice(0, 5);
+  const wp = (j.winprobability || []).slice(-1)[0], usHome = usC.homeAway === 'home';
+  return {
+    id: j.header.id, sport: sportName, state: st.state, detail: st.shortDetail || st.detail, completed: !!st.completed, date: c.date,
+    us: side(usC), them: side(themC), home: usHome, neutral: !!c.neutralSite, venue: (j.gameInfo && j.gameInfo.venue && j.gameInfo.venue.fullName) || null,
+    leaders: { us: lead(usC.team.id), them: lead(themC.team.id) },
+    stats: labels.map((l) => ({ label: l, us: su.get(l) ?? '–', them: sh.get(l) ?? '–' })),
+    winPct: wp ? Math.round(100 * (usHome ? wp.homeWinPercentage : 1 - wp.homeWinPercentage - (wp.tiePercentage || 0))) : null,
+    situation: (j.situation && (j.situation.downDistanceText || j.situation.shortDownDistanceText)) || null,
+  };
+}
+// A team's ESPN schedule. Out of season the default can point at an empty postseason, so fall back to the regular season.
+async function teamSchedule(espn, ttl) {
+  return cached(`sch:${espn}`, ttl, async () => {
+    const base = `https://site.api.espn.com/apis/site/v2/sports/${espn}/teams/${CFG.sportsTeamId}/schedule`;
+    const j = await getJson(base);
+    if ((j.events || []).length) return j;
+    return getJson(base + '?seasontype=2');
+  });
+}
+async function games() {
+  const follow = (CFG.sportsFollow || []).map((f) => ({ name: f.name, espn: f.espn || ESPN[f.name.toLowerCase()] })).filter((f) => f.espn);
+  if (!CFG.sportsTeamId || !follow.length) return { configured: false, live: [], last: null };
+  const anyLive = cache.get('games') && cache.get('games').v.live && cache.get('games').v.live.length;
+  return cached('games', anyLive ? 20 : 120, async () => {
+    const live = [], done = [];
+    await Promise.all(follow.map(async (f) => {
+      try {
+        const sch = await teamSchedule(f.espn, anyLive ? 60 : 600);
+        for (const ev of sch.events || []) {
+          const st = ev.competitions && ev.competitions[0] && ev.competitions[0].status && ev.competitions[0].status.type;
+          if (st && st.state === 'in') live.push({ f, ev });
+          if (st && st.state === 'post') done.push({ f, ev });
+        }
+      } catch (e) { /* that sport has no ESPN schedule */ }
+    }));
+    const sum = async ({ f, ev }, ttl) => summarize(await cached(`gs:${ev.id}`, ttl, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${f.espn}/summary?event=${ev.id}`)), f.name, f.espn);
+    done.sort((a, b) => Date.parse(b.ev.date) - Date.parse(a.ev.date));
+    const out = { live: [], last: null, time: new Date().toISOString() };
+    for (const g of live) { try { out.live.push(await sum(g, 15)); } catch (e) { /* summary not ready */ } }
+    if (done[0]) { try { out.last = await sum(done[0], 3600); } catch (e) { /* none */ } }
+    return out;
+  });
+}
+// A pretend live game for trying the ticker and stats panel when nothing is on: ?mock=live (one game) or live2 (two),
+// built from the most recent real games.
+async function gamesMock(kind) {
+  const g = await games(); if (!g.last) return g;
+  const fake = (x, detail, us, them, wp, sit) => ({ ...x, state: 'in', completed: false, detail, us: { ...x.us, score: String(us) }, them: { ...x.them, score: String(them) }, winPct: wp, situation: sit || null, mock: true });
+  const live = [fake(g.last, '6:12 - 2nd Half', 58, 61, 38)];
+  if (kind === 'live2') {
+    const other = (CFG.sportsFollow || []).map((f) => ({ name: f.name, espn: f.espn || ESPN[f.name.toLowerCase()] })).find((f) => f.espn && f.name !== g.last.sport && f.espn.startsWith('football'));
+    if (other) {
+      try {
+        const sch = await teamSchedule(other.espn, 600);
+        const ev = (sch.events || []).filter((e) => e.competitions[0].status.type.state === 'post').pop();
+        if (ev) live.push(fake(summarize(await cached(`gs:${ev.id}`, 3600, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${other.espn}/summary?event=${ev.id}`)), other.name, other.espn), '8:41 - 3rd', 24, 17, 71, '2nd & 7 at FSU 42'));
+      } catch (e) { /* one game is enough */ }
+    }
+  }
+  return { ...g, live };
 }
 async function sports() {
   if (!CFG.sportsFeed && !process.env.SPORTS_FEED_FILE) return { configured: false, sports: [] };
@@ -617,6 +868,10 @@ async function imageFrom(key, sources) {
   throw new Error('no radar source answered: ' + fails.join(', '));
 }
 const IMAGES = {
+  // Lighter bases for the METARs map, a little taller than the 800-px plot so they fill the whole 880-px panel.
+  // chart: Esri World Physical (pale relief and water, close to a sectional's palette). The FAA sectional mosaic was
+  // tried and left out: at national scale it is cluttered, has white gaps over water, and does not line up.
+  'base-us-chart': { ttl: 30 * 86400, url: () => `https://services.arcgisonline.com/arcgis/rest/services/World_Physical_Map/MapServer/export?bbox=${US.w},${US.s - 1.25},${US.e},${US.n + 1.25}&bboxSR=4326&imageSR=4326&size=1480,880&format=jpg&f=image` },
   'base-us': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(US, 1480, 800)}&LAYERS=BlueMarble_ShadedRelief_Bathymetry&FORMAT=image/jpeg` },
   'base-home': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1), 1500, 1500)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
   'base-home-planes': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1380 / 904), 2070, 1356)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
@@ -685,7 +940,7 @@ function demo(name) {
 }
 
 // ---------- web server ----------
-const FEEDS = { imginfo: async () => IMG_INFO, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, sports, planes, moon: async () => moon(), elsewhere: async () => Promise.all((CFG.elsewhere || []).map((p) => weather(p).catch((e) => ({ name: p.name, error: String(e.message || e) })))) };
+const FEEDS = { imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, sports, planes, moon: async () => moon(), elsewhere, trips };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
@@ -777,10 +1032,11 @@ http.createServer(async (req, res) => {
   try {
     if (url.pathname.startsWith('/api/')) {
       const name = url.pathname.slice(5);
-      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length, lakeName: CFG.lake ? CFG.lake.name : null, sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
+      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
+      if (name === 'games' && /^live2?$/.test(url.searchParams.get('mock') || '')) return send(200, JSON.stringify(await gamesMock(url.searchParams.get('mock'))));
       try { return send(200, JSON.stringify(await FEEDS[name]())); }
       catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); }
     }
