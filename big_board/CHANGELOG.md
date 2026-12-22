@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- New setting: Plane alert seconds, how long the new-plane screen stays up (0 turns it off)
+
 ## 0.2.2
 
 - METARs: the chart map now lines up with the airport dots

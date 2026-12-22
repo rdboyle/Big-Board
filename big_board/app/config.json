@@ -28,6 +28,7 @@
     ],
     "networkSeconds": 5,
     "ringMiles": 10,
+    "alertSeconds": 30,
     "mapMiles": 16.13
   },
   "tideStations": [],

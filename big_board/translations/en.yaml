@@ -39,7 +39,10 @@ configuration:
     description: Planes from adsb.fi and adsb.lol (free, personal use). Used when you have no receiver, or it stops answering.
   ring_miles:
     name: Alert ring (miles)
-    description: A plane entering this distance takes over the screen for 30 seconds.
+    description: A plane entering this distance takes over the screen.
+  alert_seconds:
+    name: Plane alert seconds
+    description: How long the new-plane screen stays up. Default 30; 0 turns the takeover off.
   tide_stations:
     name: Tide stations
     description: NOAA station numbers from tidesandcurrents.noaa.gov, such as 8729840. Adds the Tides screen.

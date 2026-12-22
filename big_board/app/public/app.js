@@ -10,7 +10,7 @@ let SCREENS = ALL_SCREENS;
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
 // The rotation timer counts down only while its screen is actually showing, so a plane alert or a pause holds it.
-const ALERT_MS = 30000; // how long a new-plane alert stays up
+let ALERT_MS = 30000; // how long a new-plane alert stays up: alertSeconds in settings, 0 for no takeover
 let remaining = 0, flipTotal = 1, lastTick = Date.now(), bumped = false;
 
 const time = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -199,7 +199,7 @@ function checkNewPlanes() {
   const fresh = inside.filter((p) => !seen.has(p.hex));
   inside.forEach((p) => seen.add(p.hex));
   for (const hex of [...seen]) if (!d.planes.some((p) => p.hex === hex)) seen.delete(hex); // gone from the map: may alert again later
-  if (!firstPlanes && fresh.length && Date.now() > alertUntil) showAlert(fresh[0]);
+  if (!firstPlanes && fresh.length && ALERT_MS > 0 && Date.now() > alertUntil) showAlert(fresh[0]);
   firstPlanes = false;
 }
 function showAlert(p) {
@@ -720,6 +720,7 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
 (async function start() {
   fit();
   CFG = await (await fetch('api/config')).json();
+  if (CFG.adsb && CFG.adsb.alertSeconds != null) ALERT_MS = CFG.adsb.alertSeconds * 1000;
   // first run: the server is still working out location, airport and so on (or something needs setting)
   if (!CFG.setup.done) {
     $('nav').innerHTML = ''; $('glass').style.display = 'none';

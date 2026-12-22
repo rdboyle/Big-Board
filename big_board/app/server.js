@@ -34,7 +34,7 @@ function fromOptions(o) {
     screenSeconds: (() => { const r = {}; for (const x of Array.isArray(o.screen_times) ? o.screen_times : []) if (x && str(x.screen) && isFinite(x.seconds)) r[SCREEN_KEY[x.screen.trim().toLowerCase()] || x.screen.trim().toLowerCase()] = x.seconds; return Object.keys(r).length ? r : undefined; })(),
     weatherlink: { apiKey: str(o.weatherlink_api_key), apiSecret: str(o.weatherlink_api_secret), stationId: str(o.weatherlink_station_id) },
     climateStation: up(o.climate_station),
-    adsb: { url: str(o.adsb_receiver_url), ringMiles: num(o.ring_miles), networks: o.adsb_public_networks === false ? [] : undefined },
+    adsb: { url: str(o.adsb_receiver_url), ringMiles: num(o.ring_miles), alertSeconds: num(o.alert_seconds), networks: o.adsb_public_networks === false ? [] : undefined },
     tideStations: list(o.tide_stations, (x) => str(String(x))),
     currentStations: list(o.current_stations, (x) => str(String(x))),
     calendars: list(o.calendars, (x) => str(String(x))),
@@ -1056,7 +1056,7 @@ http.createServer(async (req, res) => {
   try {
     if (url.pathname.startsWith('/api/')) {
       const name = url.pathname.slice(5);
-      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
+      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, alertSeconds: CFG.adsb.alertSeconds ?? 30, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
