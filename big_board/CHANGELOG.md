@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- METARs: the chart map now lines up with the airport dots
+
 ## 0.2.1
 
 - Tides map: drifting water across the whole map shows where the tide is moving water, toward rising coasts and away from falling ones

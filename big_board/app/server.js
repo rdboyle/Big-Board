@@ -895,7 +895,7 @@ const IMAGES = {
   // Lighter bases for the METARs map, a little taller than the 800-px plot so they fill the whole 880-px panel.
   // chart: Esri World Physical (pale relief and water, close to a sectional's palette). The FAA sectional mosaic was
   // tried and left out: at national scale it is cluttered, has white gaps over water, and does not line up.
-  'base-us-chart': { ttl: 30 * 86400, url: () => `https://services.arcgisonline.com/arcgis/rest/services/World_Physical_Map/MapServer/export?bbox=${US.w},${US.s - 1.25},${US.e},${US.n + 1.25}&bboxSR=4326&imageSR=4326&size=1480,880&format=jpg&f=image` },
+  'base-us-chart': { ttl: 30 * 86400, url: () => `https://services.arcgisonline.com/arcgis/rest/services/World_Physical_Map/MapServer/export?bbox=${US.w},${US.s - 1.25},${US.e},${US.n + 1.25}&bboxSR=4326&imageSR=4326&size=${Math.round(880 * (US.e - US.w) / (US.n - US.s + 2.5))},880&format=jpg&f=image` }, // shaped like the area itself, or the service widens the area to fit; the page stretches it to 1480x880 to match the dots
   'base-us': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(US, 1480, 800)}&LAYERS=BlueMarble_ShadedRelief_Bathymetry&FORMAT=image/jpeg` },
   'base-home': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1), 1500, 1500)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
   'base-home-planes': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1380 / 904), 2070, 1356)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
