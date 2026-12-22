@@ -6,6 +6,8 @@ header{height:72px;display:flex;align-items:center;justify-content:space-between
 header .left{display:flex;align-items:center;gap:22px}
 header .stack{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
 #clock small{font-size:30px;margin-left:8px;color:var(--mut)}
+#clock .sec{font-size:30px;margin-left:6px;color:var(--mut);vertical-align:top;position:relative;top:10px;display:inline-block;width:34px}
+#clock .sec + small{margin-left:-34px;position:relative;top:2px}
 #world{font-size:18px;display:flex;gap:16px}
 #world b{color:var(--ink);font-weight:600}
 h1{margin:0;font-size:76px}

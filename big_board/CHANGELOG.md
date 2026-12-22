@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- Clock shows seconds
+- Next-game countdown in hours and minutes, kept current
+- Aircraft type after the callsign on plane labels
+
 ## 0.1.0
 
 First release as a Home Assistant add-on.

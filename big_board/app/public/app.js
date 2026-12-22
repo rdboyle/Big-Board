@@ -91,7 +91,7 @@ function planeSvg(w, h, big, mode = '', hi = null) {
   if (!big) taken.push({ x0: 0, x1: 290, y0: 0, y1: 58 }, { x0: w - 210, x1: w, y0: 0, y1: 58 }, { x0: 0, x1: w, y0: h - 62, y1: h });
   const clash = (b, me) => b.x0 < 4 || b.x1 > w - 4 || b.y0 < 4 || b.y1 > h - 4 || taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0) || items.some((o) => { const rr = o === hot ? HR : R; return o !== me && o.x + rr > b.x0 && o.x - rr < b.x1 && o.y + rr > b.y0 && o.y - rr < b.y1; });
   for (const o of items.slice().sort((a, b) => (b.p.hex === hi) - (a.p.hex === hi) || (b.inside - a.inside) || (a.miles - b.miles))) {
-    const p = o.p, f2 = o.inside || labelAll ? fs : fs - 3, l1 = p.flight || p.hex, l2 = p.alt == null ? (p.speed == null ? '' : `${p.speed} kt`) : `${altText(p.alt)}${p.speed == null ? ' ' + trend(p.vrate) : ` ${trend(p.vrate) || '–'} ${p.speed} kt`}`;
+    const p = o.p, f2 = o.inside || labelAll ? fs : fs - 3, l1 = (p.flight || p.hex) + (p.type ? ' ' + p.type : ''), l2 = p.alt == null ? (p.speed == null ? '' : `${p.speed} kt`) : `${altText(p.alt)}${p.speed == null ? ' ' + trend(p.vrate) : ` ${trend(p.vrate) || '–'} ${p.speed} kt`}`;
     const bw = Math.max(l1.length, l2.length) * f2 * 0.5 + 6, bh = f2 * 2 + 6, gap = o === hot ? HR + 8 : 14 * s;
     const spots = [['start', o.x + gap, o.y - bh / 2], ['end', o.x - gap, o.y - bh / 2], ['start', o.x + gap, o.y + 4], ['start', o.x + gap, o.y - bh - 4], ['end', o.x - gap, o.y + 4], ['end', o.x - gap, o.y - bh - 4], ['middle', o.x, o.y + R + 2], ['middle', o.x, o.y - R - bh - 2]];
     const boxOf = ([a, x, y]) => ({ a, x, y, x0: a === 'start' ? x : a === 'end' ? x - bw : x - bw / 2, x1: a === 'start' ? x + bw : a === 'end' ? x : x + bw / 2, y0: y, y1: y + bh });
@@ -101,7 +101,7 @@ function planeSvg(w, h, big, mode = '', hi = null) {
     if (k == null) { LABEL_SPOT.delete(key); continue; }
     LABEL_SPOT.set(key, k); const b = boxOf(spots[k]);
     taken.push(b);
-    o.label = `<g font-size="${f2}" font-weight="600" stroke="#000" stroke-width="4" paint-order="stroke" text-anchor="${b.a}"${o.inside || labelAll ? '' : ' opacity=".8"'}><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 0.92).toFixed(1)}" fill="#fff">${esc(l1)}</text><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 1.95).toFixed(1)}" fill="${altColor(p.alt)}">${esc(l2)}</text></g>`;
+    o.label = `<g font-size="${f2}" font-weight="600" stroke="#000" stroke-width="4" paint-order="stroke" text-anchor="${b.a}"${o.inside || labelAll ? '' : ' opacity=".8"'}><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 0.92).toFixed(1)}" fill="#fff">${esc(p.flight || p.hex)}${p.type ? `<tspan font-weight="500" fill="#c8d2de" font-size="${Math.round(f2 * 0.8)}"> ${esc(p.type)}</tspan>` : ''}</text><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 1.95).toFixed(1)}" fill="${altColor(p.alt)}">${esc(l2)}</text></g>`;
   }
   // far planes are drawn first so anything inside the ring always sits on top
   for (const o of items.slice().sort((a, b) => (a.p.hex === hi) - (b.p.hex === hi) || (a.inside - b.inside) || (b.miles - a.miles))) g += (o === hot ? `<g fill="none" stroke="#fff" stroke-width="${3 * s}"><circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${HR - 6}"/><circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${HR - 6}"><animate attributeName="r" from="${HR - 6}" to="${HR + 14}" dur="1s" repeatCount="indefinite"/><animate attributeName="opacity" from="1" to="0" dur="1s" repeatCount="indefinite"/></circle></g><g font-size="${fs - 4}" font-weight="700" letter-spacing="2" text-anchor="middle"><rect x="${(o.x - 34 * s).toFixed(1)}" y="${(o.y - HR - fs - 8).toFixed(1)}" width="${68 * s}" height="${fs + 4}" rx="4" fill="#fff"/><text x="${o.x.toFixed(1)}" y="${(o.y - HR - 11).toFixed(1)}" fill="#000">NEW</text></g>` : '') + `<path d="M0 ${-12 * s}L${9 * s} ${10 * s}L0 ${5 * s}L${-9 * s} ${10 * s}Z" fill="${altColor(o.p.alt)}" stroke="#000" stroke-width="1.5" transform="translate(${o.x.toFixed(1)} ${o.y.toFixed(1)}) rotate(${o.p.track ?? 0})"/>` + (o.label || '');
@@ -471,7 +471,7 @@ const R = {
   fsuScreen() {
     const d = S.sports, bad = failed(d, 'schedules'); if (bad) { $('s-sports').innerHTML = `<div class="tile grow">${bad}</div>`; return; }
     const mine = d.sports.filter((s) => s.followed && s.next).sort((a, b) => a.next.when - b.next.when)[0], g = mine && mine.next;
-    const mins = g ? Math.round((g.when - Date.now()) / 60000) : 0, wait = mins < 0 ? 'Underway' : mins < 120 ? mins + ' min' : mins < 2880 ? Math.round(mins / 60) + ' hours' : Math.round(mins / 1440) + ' days';
+    const mins = g ? Math.round((g.when - Date.now()) / 60000) : 0, wait = mins < 0 ? 'Underway' : mins < 60 ? mins + ' min' : mins < 2880 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${Math.floor(mins / 1440)} days ${Math.floor((mins % 1440) / 60)} h`;
     const hero = g ? `<div class="lab">Next up · ${esc(mine.name)}</div><div class="num" style="font-size:96px">${gameLine(g)}</div><div style="font-size:32px">${new Date(g.when).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}${g.allDay ? '' : ' · ' + time(g.when)}</div><div style="font-size:26px;color:#f3e6ea">${esc(g.location)}${g.promo ? '<br>' + esc(g.promo) : ''}</div>
       <div class="push">${mine.live ? `<div class="lab">Live · ${esc(mine.live.detail)}</div><div class="num" style="font-size:110px;color:#e6d3a3">${esc(mine.live.us)}–${esc(mine.live.them)}</div>` : `<div class="lab">${mins < 0 ? 'Status' : 'Starts in'}</div><div class="num" style="font-size:96px;color:#e6d3a3">${wait}</div>`}</div>` : '<div class="lab">Nothing on the schedule for your five right now</div>';
     // every upcoming event from every sport on one timeline, soonest first, as far out as the two columns hold
@@ -504,10 +504,12 @@ function drawGlass() {
   else bar.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%';
   el.className = mode;
 }
+// Run fn just after each whole second, so the clock's seconds never skip or stall.
+function onTheSecond(fn) { setTimeout(() => { fn(); onTheSecond(fn); }, 1010 - (Date.now() % 1000)); }
 function tick() {
   const now = new Date();
   const hm = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).split(' ');
-  $('clock').innerHTML = `${hm[0]}<small>${hm[1] || ''}</small>`;
+  $('clock').innerHTML = `${hm[0]}<span class="sec">${String(now.getSeconds()).padStart(2, '0')}</span><small>${hm[1] || ''}</small>`;
   $('date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
   // World clock: UTC in 24-hour form, the rest in 12-hour, with the weekday when it is not today's here.
   const here = now.toLocaleDateString('en-US', { weekday: 'short' });
@@ -546,7 +548,7 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
   if (!CFG.setup.done) {
     $('nav').innerHTML = ''; $('glass').style.display = 'none';
     $('screens').innerHTML = `<div class="tile" style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:22px"><div class="num" style="font-size:96px">Big Board</div><div class="mut" style="font-size:34px;max-width:1100px">${CFG.setup.error ? 'Needs a setting: ' + esc(CFG.setup.error) + '.<br>Add it on the add-on\'s Configuration tab, then restart the add-on.' : 'Getting set up…'}</div></div>`;
-    tick(); setInterval(tick, 1000);
+    tick(); onTheSecond(tick);
     setTimeout(() => location.reload(), 15000); return;
   }
   SCREENS = ALL_SCREENS.filter((x) => CFG.screens.includes(x[0])).map((x) => (x[0] === 'sports' ? [x[0], CFG.sports.short] : x[0] === 'lake' ? [x[0], CFG.lakeName || 'Lake'] : x));
@@ -556,9 +558,10 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
   const q = new URLSearchParams(location.search); let saved = null; try { saved = localStorage.getItem('theme'); } catch (e) { /* ignore */ }
   setTheme(q.get('theme') || saved || 'dark');
   if (q.has('screen')) { const want = q.get('screen') === 'fsu' ? 'sports' : q.get('screen'); current = Math.max(0, SCREENS.findIndex((s) => s[0] === want)); paused = true; }
-  flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); setInterval(tick, 1000);
+  flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); onTheSecond(tick);
   every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); every('metars', 300); every('climate', 43200); every('lake', 900); every('wxhist', 900); every('sports', 600);
   R.radar(); setInterval(R.radar, 300000);
+  setInterval(() => render('sports'), 30000); // keeps the next-game countdown current
   every('planes', CFG.adsb.configured ? (CFG.adsb.poll || 2) : 3600);
   if (CFG.adsb.configured) setInterval(() => { if (S.planes && S.planes.planes) document.querySelectorAll('[data-psvg]').forEach((el) => { if (!el.offsetParent) return; const [w, h, b, m, hx] = el.dataset.psvg.split(','); el.innerHTML = planeSvg(+w, +h, b === '1', m || '', hx || null); }); }, 1000); // redraw each second so the arrows move between updates
 })();
