@@ -1,5 +1,5 @@
 name: Big Board
-version: "0.2.6"
+version: "0.3.0"
 slug: big_board
 description: A wall display for a TV or spare screen. Weather, planes overhead, airport conditions, radar, tides, a lake gauge and your team's schedule.
 url: https://github.com/rdboyle/big-board
@@ -46,7 +46,7 @@ schema:
   rotate_seconds: int(5,900)
   metar_map: list(chart|satellite)?
   screen_times:
-    - screen: list(home|planes|metars|radar|tides|today|month|water_wind|lake|sports)
+    - screen: list(home|planes|metars|radar|tides|today|month|wind|water|water_wind|lake|sports)
       seconds: int(0,900)
   weatherlink_api_key: password?
   weatherlink_api_secret: password?

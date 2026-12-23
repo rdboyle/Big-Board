@@ -16,13 +16,13 @@ configuration:
     description: How long each screen shows before the next, unless it has its own time below. Home gets twice this unless you set it.
   screen_times:
     name: Screen times
-    description: Give any screen its own time in seconds. 0 takes it out of the rotation. Screens are home, planes, metars, radar, tides, today, month, water_wind, lake and sports.
+    description: Give any screen its own time in seconds. 0 takes it out of the rotation. Screens are home, planes, metars, radar, tides, today, month, wind, water and sports.
   metar_map:
     name: METARs map
     description: chart (light, like an aeronautical chart; the default) or satellite.
   weatherlink_api_key:
     name: WeatherLink API key
-    description: From weatherlink.com, Account, Generate v2 Key. Adds your own Davis station and the Today, Month and Water + wind screens.
+    description: From weatherlink.com, Account, Generate v2 Key. Adds your own Davis station and the Today, Month, Wind and Water screens.
   weatherlink_api_secret:
     name: WeatherLink API secret
   weatherlink_station_id:

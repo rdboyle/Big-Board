@@ -23,7 +23,7 @@ const merge = (base, over) => { for (const [k, v] of Object.entries(over)) { if 
 })();
 // Home Assistant add-on options, named the way they appear on the Configuration tab. Blank means "not set".
 // Screen names as they appear in settings, and the page's own ids for them.
-const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', water: 'wx2', lake: 'lake', sports: 'sports' };
+const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', sports: 'sports' };
 function fromOptions(o) {
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined), num = (v) => (typeof v === 'number' && isFinite(v) ? v : undefined);
   const list = (v, f) => { const r = (Array.isArray(v) ? v : []).map(f).filter(Boolean); return r.length ? r : undefined; };
@@ -595,6 +595,60 @@ async function elsewhere() {
   }));
 }
 
+// A year of the lake: the national water site keeps only 30 days, so the year comes from Iowa State's archive of the
+// same gauge (every reading since the gauge began), boiled down to each day's low, high and average.
+// Where a flight is going: airline flights are looked up by callsign in adsbdb's route list (free, community-kept, built
+// from schedules). Those lists can be stale or wrong, so a route only counts when the plane is roughly on the way between
+// the two airports. Private planes (N-numbers) have no route to look up.
+async function route(cs, lat, lon) {
+  cs = String(cs || '').trim().toUpperCase();
+  if (DEMO || !/^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(cs)) return { known: false };
+  const r = await cached('route:' + cs, 12 * 3600, async () => {
+    try {
+      const j = await getJson(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(cs)}`);
+      const f = j.response && j.response.flightroute; if (!f) return { known: false };
+      const ap = (a) => ({ code: a.iata_code || a.icao_code, city: a.municipality || a.name, lat: a.latitude, lon: a.longitude });
+      return { known: true, airline: f.airline ? f.airline.name : null, from: ap(f.origin), to: ap(f.destination) };
+    } catch (e) { if (/404/.test(String(e.message || e))) return { known: false }; throw e; } // not in the list; anything else is tried again
+  });
+  if (!r.known || !isFinite(lat) || !isFinite(lon)) return r;
+  const d = (a, b) => milesAndBearing(a.lat, a.lon, b.lat, b.lon).miles, here = { lat, lon };
+  return { ...r, onRoute: d(r.from, here) + d(here, r.to) <= d(r.from, r.to) * 1.2 + 75 };
+}
+
+async function lakeYear() {
+  if (!CFG.lake || !CFG.lake.gauge) return { configured: false, days: [] };
+  return cached('lakeyear', 6 * 3600, async () => {
+    const end = new Date(), start = new Date(end.getTime() - 366 * 86400000), iso = (d) => d.toISOString().slice(0, 16) + 'Z';
+    const r = await fetch(`https://mesonet.agron.iastate.edu/cgi-bin/request/hads.py?stations=${encodeURIComponent(CFG.lake.gauge)}&sts=${iso(start)}&ets=${iso(end)}&what=txt&delim=comma`, { headers: UA, signal: AbortSignal.timeout(60000) });
+    if (!r.ok) throw new Error(`${r.status} from the gauge archive`);
+    const lines = (await r.text()).trim().split('\n'), head = lines.shift().split(','), ti = head.indexOf('utc_valid'), vi = head.findIndex((h) => /^H[GP]/.test(h));
+    if (ti < 0 || vi < 0) return { days: [] };
+    const by = new Map();
+    for (const ln of lines) {
+      const f = ln.split(','), v = parseFloat(f[vi]); if (!isFinite(v)) continue;
+      const day = new Date(f[ti].replace(' ', 'T') + 'Z').toLocaleDateString('en-CA'), x = by.get(day) || { lo: v, hi: v, sum: 0, n: 0 };
+      x.lo = Math.min(x.lo, v); x.hi = Math.max(x.hi, v); x.sum += v; x.n++; by.set(day, x);
+    }
+    const days = [...by.entries()].sort().map(([date, x]) => ({ date, lo: +x.lo.toFixed(3), hi: +x.hi.toFixed(3), avg: +(x.sum / x.n).toFixed(3) }));
+    // Rain for the same days: your own station when its archive covers the year, otherwise the climate station (the airport)
+    const from = days.length ? days[0].date : null, rain = {};
+    let rainSource = null;
+    if (from) {
+      const h = loadWx(), mine = Object.keys(h).filter((k) => /^\d{4}-/.test(k) && k >= from && h[k].rain != null);
+      if (mine.length >= days.length * 0.9) { for (const k of mine) rain[k] = h[k].rain; rainSource = 'your station'; }
+      else if (CFG.climateStation) {
+        try {
+          const j = await getJson(`https://data.rcc-acis.org/StnData?sid=${encodeURIComponent(CFG.climateStation)}&sdate=${from}&edate=${new Date().toLocaleDateString('en-CA')}&elems=pcpn&output=json`);
+          for (const [d, p] of j.data || []) rain[d] = p === 'T' ? 0 : p === 'M' ? null : +p;
+          rainSource = CFG.climateStation;
+        } catch (e) { /* the lake still shows */ }
+      }
+    }
+    for (const x of days) x.rain = rain[x.date] ?? null;
+    return { days, since: from, rainSource };
+  });
+}
 async function lake() {
   if (!CFG.lake || !CFG.lake.gauge) return { configured: false, level: [], rain: [] };
   return cached('lake', 900, async () => {
@@ -898,7 +952,7 @@ const IMAGES = {
   'base-us-chart': { ttl: 30 * 86400, url: () => `https://services.arcgisonline.com/arcgis/rest/services/World_Physical_Map/MapServer/export?bbox=${US.w},${US.s - 1.25},${US.e},${US.n + 1.25}&bboxSR=4326&imageSR=4326&size=${Math.round(880 * (US.e - US.w) / (US.n - US.s + 2.5))},880&format=jpg&f=image` }, // shaped like the area itself, or the service widens the area to fit; the page stretches it to 1480x880 to match the dots
   'base-us': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(US, 1480, 800)}&LAYERS=BlueMarble_ShadedRelief_Bathymetry&FORMAT=image/jpeg` },
   'base-home': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1), 1500, 1500)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
-  'base-home-planes': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1380 / 904), 2070, 1356)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
+  'base-home-planes': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1180 / 904), 1770, 1356)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
   'base-home-wide': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(752 / 440), 1504, 880)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
   // the home screen's local radar tile (used when no lake is set): about 120 miles each way, tile-shaped
   'base-local': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(localBox(), 880, 800)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
@@ -964,7 +1018,7 @@ function demo(name) {
 }
 
 // ---------- web server ----------
-const FEEDS = { imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, sports, planes, moon: async () => moon(), elsewhere, trips };
+const FEEDS = { imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
@@ -1044,7 +1098,7 @@ function screensOn() {
   on.push('cats', 'radar');
   if ((CFG.tideStations || []).length) on.push('tides');
   if (wlOn() || DEMO) on.push('today', 'wx', 'wx2');
-  if (CFG.lake && CFG.lake.gauge) on.push('lake');
+  if ((CFG.lake && CFG.lake.gauge) || wlOn() || DEMO) on.push('lake'); // Water: the lake, the station's water balance, or both
   if (CFG.sportsFeed || process.env.SPORTS_FEED_FILE) on.push('sports');
   const ss = CFG.screenSeconds || {};
   return on.filter((id) => id === 'home' || ss[id] !== 0);
@@ -1056,10 +1110,11 @@ http.createServer(async (req, res) => {
   try {
     if (url.pathname.startsWith('/api/')) {
       const name = url.pathname.slice(5);
-      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
+      if (name === 'route') { const q = new URL(req.url, 'http://x').searchParams; return send(200, JSON.stringify(await route(q.get('cs'), +q.get('lat'), +q.get('lon')))); }
+      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
-      if (DEMO && name !== 'moon') { const d = demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
+      if (DEMO && name !== 'moon') { const d = name === 'lake' && !CFG.lake ? null : demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
       if (name === 'games' && /^live2?$/.test(url.searchParams.get('mock') || '')) return send(200, JSON.stringify(await gamesMock(url.searchParams.get('mock'))));
       try { return send(200, JSON.stringify(await FEEDS[name]())); }
       catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); }

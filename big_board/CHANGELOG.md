@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- New Water screen (was Lake): a year of lake level with weekly rain at the same inch scale, this week, the 30-day water balance with the lake's own rise beside it, and hardest rain. Lake readings are smoothed over 6 hours to take out wind chop
+- New Wind screen (was Water + wind): today hour by hour, the last 30 days, and the wind rose
+- Month: a line at the current temperature, and dew point in place of wind
+- Today: the difference from this time yesterday, on the line between the two days
+- Planes and new-plane alerts show origin and destination for airline flights
+- This week's rain beside the lake counts seven days (it was counting up to nine)
+
 ## 0.2.6
 
 - METARs: dimmed chart map with airports drawn as small glowing LEDs

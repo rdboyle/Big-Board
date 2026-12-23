@@ -17,7 +17,7 @@ Everything below is optional. Leave a field blank to use the automatic choice.
 - **Home name, latitude, longitude:** taken from Home Assistant if blank.
 - **Airport:** the four-letter code of the airport whose report you want (KDEN, KSFO). Blank picks the nearest one with a weather station.
 - **Default seconds per screen:** how long each screen shows. Home gets twice this unless you set it below.
-- **Screen times:** a list of screens with their own time in seconds. Set a screen to `0` to take it out of the rotation. Screens are `home`, `planes`, `metars`, `radar`, `tides`, `today`, `month`, `water_wind`, `lake` and `sports`. For example:
+- **Screen times:** a list of screens with their own time in seconds. Set a screen to `0` to take it out of the rotation. Screens are `home`, `planes`, `metars`, `radar`, `tides`, `today`, `month`, `wind`, `water` and `sports` (the older names `water_wind` and `lake` still work for Wind and Water). For example:
 
   ```yaml
   - screen: home
@@ -33,7 +33,7 @@ Everything below is optional. Leave a field blank to use the automatic choice.
 
 ### Your weather station (Davis WeatherLink)
 
-On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key and API secret here. This adds your station's readings to Home, and adds the Today, Month and Water + wind screens. History back to when your station was registered is filled in gradually in the background. Your plan must allow historic data (Pro or Pro+) for the Month screen to reach past today.
+On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key and API secret here. This adds your station's readings to Home, and adds the Today, Month, Wind and Water screens. History back to when your station was registered is filled in gradually in the background. Your plan must allow historic data (Pro or Pro+) for the Month screen to reach past today.
 
 **Climate records station:** used for "warmer than 65% of December 22s" and record highs and lows. Blank uses your airport.
 
@@ -43,6 +43,7 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 - **Use public plane networks:** on by default. Planes come from adsb.fi, or adsb.lol if adsb.fi doesn't answer. Personal use only.
 - **Alert ring:** a plane entering this many miles takes over the screen.
 - **Plane alert seconds:** how long that screen stays up. Default 20; `0` turns the takeover off (planes still show on the maps).
+- **Routes:** airline flights show their origin and destination, looked up by callsign at adsbdb.com (free, no key). That list is sometimes out of date, so a route is hidden unless the plane is roughly on the way between the two airports. Private planes show none.
 
 ### Tides
 
