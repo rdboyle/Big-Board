@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5
+
+- Plane alert seconds now shows on the Configuration tab without turning on unused optional settings
+
 ## 0.2.4
 
 - New-plane screen stays up 20 seconds by default (was 30)
