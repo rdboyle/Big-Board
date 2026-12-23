@@ -428,7 +428,11 @@ const R = {
     for (const order of ['VFR', 'MVFR', 'IFR', 'LIFR']) for (const s of d.stations) {
       if (s[3] !== order) continue;
       const x = (s[2] - U.w) / (U.e - U.w) * 1480, y = (U.n - s[1]) / (U.n - U.s) * 800;
-      c.beginPath(); c.arc(x, y, 4, 0, 7); c.fillStyle = COL[order]; c.fill(); c.lineWidth = 1.2; c.strokeStyle = 'rgba(0,0,0,.75)'; c.stroke();
+      // an LED: soft coloured halo added onto the map, a bright lens, and a near-white hot centre
+      const g = c.createRadialGradient(x, y, 0, x, y, 7); g.addColorStop(0, COL[order] + 'aa'); g.addColorStop(.45, COL[order] + '33'); g.addColorStop(1, COL[order] + '00');
+      c.globalCompositeOperation = 'lighter'; c.fillStyle = g; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill();
+      c.globalCompositeOperation = 'source-over'; c.beginPath(); c.arc(x, y, 2.6, 0, 7); c.fillStyle = COL[order]; c.fill();
+      c.beginPath(); c.arc(x, y, 1.1, 0, 7); c.fillStyle = 'rgba(255,255,255,.85)'; c.fill();
     }
     const rule = { VFR: 'Above 3,000 ft', MVFR: '1,000 to 3,000 ft', IFR: '500 to 1,000 ft', LIFR: 'Below 500 ft' }, mine = d.stations.find((s) => s[0] === CFG.home.station);
     $('a-cats').innerHTML = `<div class="card"><div class="lab">Right now</div>${Object.keys(COL).map((k) => `<div class="row"><div style="width:22px;height:22px;border-radius:50%;background:${COL[k]};flex:none"></div><div class="grow"><div style="font-size:24px;font-weight:600;line-height:28px">${k}</div><div class="mut" style="font-size:18px">${rule[k]}</div></div><div class="num" style="font-size:36px">${d.counts[k]}</div></div>`).join('')}</div>

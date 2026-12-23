@@ -73,10 +73,10 @@ body.t-christmas{--bg:#0f2a1d;--ink:#f6efe0;--mut:#b8c4b4;--tile:#163726;--line:
 #nav [data-i]{cursor:pointer;-webkit-tap-highlight-color:transparent}
 
 /* light METARs maps: the base fills the panel, state lines go dark, dots get a white ring */
-.map.light{background:#a9c9e4}
+.map.light{background:#0d1420}
 .map.light img.dim{top:0;left:0;width:1480px;height:880px;filter:none}
-.map.m-chart img.dim{filter:saturate(.85) brightness(1.04)}
-.map.light img[src="uslines.svg"]{filter:invert(1) opacity(.55)}
+.map.m-chart img.dim{filter:saturate(.55) brightness(.36) contrast(1.1)} /* dimmed so the LED dots glow */
+.map.light img[src="uslines.svg"]{filter:opacity(.35)}
 .map .credit{position:absolute;right:12px;bottom:8px;font-size:14px;color:#2b3a48;opacity:.7}
 
 /* the bottom line: only while a followed game is live */

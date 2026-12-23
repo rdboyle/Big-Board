@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- METARs: dimmed chart map with airports drawn as small glowing LEDs
+
 ## 0.2.5
 
 - Plane alert seconds now shows on the Configuration tab without turning on unused optional settings
