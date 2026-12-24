@@ -228,13 +228,15 @@ async function weatherHistory() {
       try {
         for (let i = 30; i >= 0; i--) {
           const start = new Date(today.getTime() - i * 86400000), key = localDay(start);
-          if (i > 0 && h[key] && h[key].src === 'archive' && h[key].v === 3 && !(i === 1 && YEST.date !== key)) continue; // finished days are kept; today is refreshed
+          // A day is kept for good only once it was read after it had ended (with half an hour for the station to upload).
+          // Before that it holds whatever had arrived when someone last had the board open.
+          if (i > 0 && h[key] && h[key].src === 'archive' && h[key].v === 3 && h[key].done && !(i === 1 && YEST.date !== key)) continue;
           const s0 = Math.floor(start.getTime() / 1000), s1 = Math.min(s0 + 86400, Math.floor(Date.now() / 1000));
           const j = await wlCall('historic/' + id, `&start-timestamp=${s0}&end-timestamp=${s1}`);
           const byTs = new Map(); // the outdoor sensors and the barometer report separately; join them by time
           for (const sen of j.sensors || []) for (const r of sen.data || []) byTs.set(r.ts, { ...(byTs.get(r.ts) || {}), ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)) });
           const recs = [...byTs.values()].sort((a, b) => a.ts - b.ts), rec = dayFromArchive(recs);
-          if (rec) { rec.et = i > 0 ? etInches(rec, key) : null; h[key] = rec; }
+          if (rec) { rec.et = i > 0 ? etInches(rec, key) : null; if (Date.now() / 1000 > s0 + 86400 + 1800) rec.done = true; h[key] = rec; }
           if (i === 0) TODAY = { date: key, src: 'archive', pts: ptsFrom(recs) };
           if (i === 1 && recs.length) { YEST = { date: key, src: 'archive', pts: ptsFrom(recs) }; saveYest(); }
         }

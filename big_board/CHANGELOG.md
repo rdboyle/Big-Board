@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Fixed: with a WeatherLink station, a day could be saved before it was over, which left a gap on the Today page and rain totals that were too low. The last 30 days are checked once and repaired
+
 ## 0.4.2
 
 - New remote controls: left and right change pages in every channel, up or down opens the menu. The menu reads down one column and then the next, holds the page behind it, and always leaves the pages turning
