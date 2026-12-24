@@ -3,6 +3,7 @@
 ## 0.4.5
 
 - The Weather channel's radar loop has two backups. When Iowa State isn't answering it comes from NOAA NCEP, then NOAA nowCOAST, says so on the map, and goes back when Iowa State returns. If none answer it says that instead of loading forever
+- The main clock is taller: its top lines up with the date, and its bottom with the world clocks
 
 ## 0.4.4
 
