@@ -12,9 +12,11 @@ function buildChannels() {
   if (!LG.length && CFG.boards.length) { LG = CFG.boards.map((b) => b[0]); for (const b of CFG.boards) { EXTRA.push(b); addScreen(b[0]); R['scores-' + b[0]] = () => { board(b[0]); refreshSports(); }; } EXTRA.find((x) => x[0] === 'spgame')[1] = (CFG.sports.short === 'Sports' ? '' : CFG.sports.short + ' ') + 'Game'; }
   const has = (id) => SCREENS_MAIN.find((s) => s[0] === id), pick = (...ids) => ids.map((id) => has(id) || EXTRA.find((x) => x[0] === id)).filter(Boolean);
   const own = ['today', 'wx', 'wx2', 'lake'].filter(has);
-  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN },
-    { id: 'weather', name: 'Weather', list: [...pick('wradar', 'whour', 'walert'), ...pick(...own), ...(CFG.hasYear ? pick('wyear') : [])] },
-    { id: 'sports', name: 'Sports', list: sportsList(pick) }];
+  // which category each page sits under; pages of one category stay together
+  const G = (o) => Object.fromEntries(Object.entries(o).flatMap(([n, ids]) => ids.map((id) => [id, n]))), together = (c) => { const order = Object.values(c.groups).filter((g, i, a) => a.indexOf(g) === i), at = (s) => order.indexOf(c.groups[s[0]]); return { ...c, list: c.list.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]) }; };
+  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN, groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['sports'] }) },
+    { id: 'weather', name: 'Weather', list: [...pick('wradar', 'whour', 'walert'), ...pick(...own), ...(CFG.hasYear ? pick('wyear') : [])], groups: G({ Now: ['wradar', 'whour', 'walert', 'today'], History: ['wx', 'wx2', 'lake', 'wyear'] }) },
+    { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'My teams': ['spover', 'spgame', 'sports'], Scores: LG }) }].map(together);
 }
 // leagues with nothing on now, coming up or just finished are left out
 function sportsList(pick) {

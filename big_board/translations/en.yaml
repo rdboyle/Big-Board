@@ -16,7 +16,7 @@ configuration:
     description: How long each screen shows before the next, unless it has its own time below. Home gets twice this unless you set it.
   screen_times:
     name: Screen times
-    description: Give any screen its own time in seconds. 0 takes it out of the rotation. Screens are home, planes, metars, radar, tides, today, month, wind, water and sports.
+    description: Give any screen its own time in seconds. 0 takes it out of the rotation. Screens are home, planes, metars, delays, space, radar, tides, today, month, wind, water and sports.
   metar_map:
     name: METARs map
     description: chart (light, like an aeronautical chart; the default) or satellite.
@@ -83,7 +83,7 @@ configuration:
     description: Places to show current weather for, each with a name, latitude and longitude.
   calendars:
     name: Calendars for trips
-    description: Home Assistant calendars (calendar.personal) or private iCal addresses. Events in the next 10 days more than 50 miles away add that place's forecast to Elsewhere. Only the place and dates show.
+    description: Home Assistant calendars (calendar.personal) or private iCal addresses. Events in the next 30 days more than 50 miles away add that place's forecast to Elsewhere. Only the place and dates show.
   world_clock:
     name: World clock
     description: Extra clocks under the date, each with a name and a time zone such as Europe/London.

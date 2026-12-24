@@ -2,7 +2,7 @@
 
 ## Getting started
 
-Start the add-on and open it from the sidebar. With no settings at all it uses your Home Assistant home location, finds the nearest airport and shows Home, Planes, METARs and Radar.
+Start the add-on and open it from the sidebar. With no settings at all it uses your Home Assistant home location, finds the nearest airport and shows Home, Planes, METARs, Delays, Space and Radar.
 
 To show it on a TV, open `http://<your Home Assistant address>:8787` in the TV's browser. Each screen also has its own address, such as `http://<address>:8787/?screen=planes`, which holds that screen without rotating.
 
@@ -35,7 +35,7 @@ Everything is optional. Leave a field blank to use the automatic choice.
 - **Home name, latitude, longitude:** taken from Home Assistant if blank.
 - **Airport:** the four-letter code of the airport whose report you want (KDEN, KSFO). Blank picks the nearest one with a weather station.
 - **Default seconds per screen:** how long each screen shows. Home gets twice this unless you set it below.
-- **Screen times:** a list of screens with their own time in seconds. Set a screen to `0` to take it out of the rotation. Screens are `home`, `planes`, `metars`, `radar`, `tides`, `today`, `month`, `wind`, `water` and `sports` (the older names `water_wind` and `lake` still work for Wind and Water). For example:
+- **Screen times:** a list of screens with their own time in seconds. Set a screen to `0` to take it out of the rotation. Screens are `home`, `planes`, `metars`, `delays`, `space`, `radar`, `tides`, `today`, `month`, `wind`, `water` and `sports` (the older names `water_wind` and `lake` still work for Wind and Water). For example:
 
   ```yaml
   - screen: home
@@ -55,12 +55,17 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 
 **Climate records station:** used for "warmer than 65% of December 22s" and record highs and lows. Blank uses your airport.
 
+### Space
+
+Pick your launch sites on the settings page. Launches from them lead the Space page and are followed every few minutes in their last hour; the rest are read once an hour. Station and satellite passes are worked out on your own machine for your home location, so it isn't sent to anyone for this.
+
 ### Planes
 
 - **ADS-B receiver:** if you run your own receiver (PiAware, readsb, tar1090, ultrafeeder), the address of its `aircraft.json`, such as `http://192.168.1.50:8080/data/aircraft.json`. It is tried first.
 - **Use public plane networks:** on by default. Planes come from adsb.fi, or adsb.lol if adsb.fi doesn't answer. Personal use only.
 - **Alert ring:** a plane entering this many miles takes over the screen.
 - **Plane alert seconds:** how long that screen stays up. Default 20; `0` turns the takeover off (planes still show on the maps).
+- **Planes to call out**, **Favorite jets**, **What counts as rare** and **How far the Planes page shows** are on the settings page. Search by name (Warthog, 747) to add an aircraft type; a tail number or the start of a callsign works too.
 - **Routes:** airline flights show their origin and destination, looked up by callsign at adsbdb.com (free, no key). That list is sometimes out of date, so a route is hidden unless the plane is roughly on the way between the two airports. Private planes show none.
 
 ### Tides
@@ -90,7 +95,7 @@ With an ESPN team ID, a score ticker runs along the bottom of every screen durin
 ### Elsewhere and trips
 
 - **Elsewhere:** places to show current weather for, each with a name, latitude and longitude. A place far above or below its nearest weather station (a mountain town) shows the forecast temperature for the place, marked ≈.
-- **Calendars for trips:** events in the next 10 days with a location more than 50 miles from home add that place, its dates and its forecast to the Elsewhere tile. Only the place and dates are shown, never the event's title. Online-meeting links are ignored. Each entry is either:
+- **Calendars for trips:** events in the next 30 days with a location more than 50 miles from home add that place, its dates and its forecast to the Elsewhere tile. Only the place and dates are shown, never the event's title. Online-meeting links are ignored. Each entry is either:
   - a Home Assistant calendar, such as `calendar.personal`. Add your Google accounts under Settings, Devices & services, **Google Calendar** first (once per account), then list each calendar here.
   - a private iCal address. In Google Calendar on the web, open the calendar's Settings, then **Secret address in iCal format**. Anyone with this address can read the calendar, so keep it private.
 

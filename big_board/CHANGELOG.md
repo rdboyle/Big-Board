@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.4
+
+- New Space page: a countdown to the next launch from the sites you pick (Cape Canaveral and Starbase to start), with its window, holds and moved liftoff times; what comes after it with days to go; and when the space station or a fresh satellite train can be seen from home
+- New Delays page: big airports across the country lit from green to red by their FAA delay, ground stops, the reason, whether it is getting better or worse, and where trouble may come next
+- Page names are grouped into categories, with the current category's pages underneath. Tides now comes with the weather pages
+- The other cities' times are much larger and level with the main clock
+- Planes: the map covers the whole region (75 miles north and south, adjustable). Military, rare, heavy and emergency aircraft, favorite jets and your own list are circled, head the list and get their own alert. All of it is set, with a search of every aircraft type, on the settings page
+- Elsewhere: temperatures come from the nearest weather station of any kind at about the same height, not just airports. One more than 10 miles away is marked with an asterisk
+- Trips: the calendar is read 30 days ahead, and a trip too far off for a forecast shows what is usual for its dates
+- Today: the wind row is gold
+- Fixed: a map that failed to load once could stay missing for a month
+- Fixed: Home could show an airport weather code such as RA instead of Rain
+
 ## 0.4.3
 
 - Fixed: with a WeatherLink station, a day could be saved before it was over, which left a gap on the Today page and rain totals that were too low. The last 30 days are checked once and repaired

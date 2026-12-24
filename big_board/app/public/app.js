@@ -5,7 +5,7 @@ const S = {};            // latest data per feed
 let CFG = null;
 // The chance of rain has its own column, so the wording that repeats it is dropped to keep the text short.
 const shortSky = (t) => (t || '').replace(/\b(Slight Chance|Chance|Likely|Isolated|Scattered)\b ?/g, '').replace(/Thunderstorms/g, 'T-storms').replace(/ And /g, ' and ').replace(/ then /g, ', then ').replace(/\s+/g, ' ').trim();
-const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['radar', 'Radar'], ['tides', 'Tides'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['sports', 'Sports']];
+const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['sports', 'Sports']];
 let SCREENS = ALL_SCREENS, SCREENS_MAIN = ALL_SCREENS; // SCREENS is the channel on now; see channels.js
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
@@ -162,40 +162,65 @@ const LABEL_SPOT = new Map(); // which spot around its arrow each plane's label 
 // mode '' = home tile and alert map with range rings; 'p' = Planes screen: no rings, every plane labelled.
 // hi = hex of a plane to call out (the new plane on the alert screen).
 function planeSvg(w, h, big, mode = '', hi = null) {
-  const d = S.planes || {}, ppm = (h / 2) / CFG.adsb.mapMiles, cx = w / 2, cy = h / 2, ring = d.ringMiles || CFG.adsb.ringMiles;
-  const fs = big ? 28 : 19, r = (mi) => mi * ppm, rings = mode !== 'p', labelAll = mode === 'p';
-  let g = rings ? `<g fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2"><circle cx="${cx}" cy="${cy}" r="${r(5)}"/><circle cx="${cx}" cy="${cy}" r="${r(10)}"/><circle cx="${cx}" cy="${cy}" r="${r(15)}" stroke-dasharray="4 8"/></g>` + `<g fill="#fff" font-size="${fs - 2}" stroke="#000" stroke-width="4" paint-order="stroke"><text x="${cx + 6}" y="${cy - r(5) - 4}">5</text><text x="${cx + 6}" y="${cy - r(10) - 4}">10 mi</text></g>` : '';
-  g += `<circle cx="${cx}" cy="${cy}" r="${big ? 10 : 6}" fill="#fff" stroke="#000" stroke-width="2"/>`;
-  const s = big ? 1.7 : 1, R = 12 * s;
+  const d = S.planes || {}, ppm = (h / 2) / (mode === 'p' ? CFG.adsb.planesMiles : CFG.adsb.mapMiles), cx = w / 2, cy = h / 2, ring = d.ringMiles || CFG.adsb.ringMiles;
+  const wide = mode === 'p', fs = wide ? 21 : big ? 28 : 19, r = (mi) => mi * ppm, rings = !wide, labelAll = false;
+  let g = rings ? `<g fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2"><circle cx="${cx}" cy="${cy}" r="${r(5)}"/><circle cx="${cx}" cy="${cy}" r="${r(10)}"/><circle cx="${cx}" cy="${cy}" r="${r(15)}" stroke-dasharray="4 8"/></g>` + `<g fill="#fff" font-size="${fs - 2}" stroke="#000" stroke-width="4" paint-order="stroke"><text x="${cx + 6}" y="${cy - r(5) - 4}">5</text><text x="${cx + 6}" y="${cy - r(10) - 4}">10 mi</text></g>` : `<g fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="2"><circle cx="${cx}" cy="${cy}" r="${r(ring)}"/><circle cx="${cx}" cy="${cy}" r="${r(50)}" stroke-dasharray="4 9"/></g><text x="${cx + 6}" y="${cy - r(50) - 5}" fill="#fff" opacity=".8" font-size="18" stroke="#000" stroke-width="4" paint-order="stroke">50 mi</text>`;
+  g += `<circle cx="${cx}" cy="${cy}" r="${wide ? 5 : big ? 10 : 6}" fill="#fff" stroke="#000" stroke-width="2"/>`;
+  const s = wide ? 1.05 : big ? 1.7 : 1, R = 12 * s;
   const items = (d.planes || []).map((p) => { const q = livePos(p); return { p, x: cx + q.e * ppm, y: cy - q.n * ppm, inside: q.miles <= ring, miles: q.miles }; }).filter((o) => o.x > 8 && o.x < w - 8 && o.y > 8 && o.y < h - 8);
   // Labels are placed one at a time, nearest plane first, each taking the first spot around its arrow that is clear of
   // other arrows, labels already placed, the ring numbers and the corner chips. A far plane with no clear spot goes unlabelled.
   const taken = rings ? [{ x0: cx, x1: cx + 70 * s, y0: cy - r(10) - 26 * s, y1: cy - r(10) }, { x0: cx, x1: cx + 30 * s, y0: cy - r(5) - 26 * s, y1: cy - r(5) }] : [];
+  const edge = (o) => o.x < 60 || o.x > w - 60 || o.y < 90 || o.y > h - 60; // too near the edge to ring: the arrow below points to it instead
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].p.hex === hi && edge(items[i])) items.splice(i, 1);
   const hot = items.find((o) => o.p.hex === hi);
   const HR = 30 * s; // the called-out plane's ring: other labels keep clear of it and of its NEW tag above
   if (hot) taken.push({ x0: hot.x - 36 * s, x1: hot.x + 36 * s, y0: hot.y - HR - fs - 12, y1: hot.y - HR + 4 });
   if (!big) taken.push({ x0: 0, x1: 290, y0: 0, y1: 58 }, { x0: w - 210, x1: w, y0: 0, y1: 58 }, { x0: 0, x1: w, y0: h - 62, y1: h });
-  const clash = (b, me) => b.x0 < 4 || b.x1 > w - 4 || b.y0 < 4 || b.y1 > h - 4 || taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0) || items.some((o) => { const rr = o === hot ? HR : R; return o !== me && o.x + rr > b.x0 && o.x - rr < b.x1 && o.y + rr > b.y0 && o.y - rr < b.y1; });
+  const clash = (b, me) => b.x0 < 4 || b.x1 > w - 4 || b.y0 < 4 || b.y1 > h - 4 || taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0) || items.some((o) => { const rr = o === hot ? HR : o.p.watch ? R * 1.5 : R; return o !== me && o.x + rr > b.x0 && o.x - rr < b.x1 && o.y + rr > b.y0 && o.y - rr < b.y1; });
   for (const o of items.slice().sort((a, b) => (b.p.hex === hi) - (a.p.hex === hi) || (b.inside - a.inside) || (a.miles - b.miles))) {
-    const p = o.p, f2 = o.inside || labelAll ? fs : fs - 3, l1 = (p.flight || p.hex) + (p.type ? ' ' + p.type : ''), l2 = p.alt == null ? (p.speed == null ? '' : `${p.speed} kt`) : `${altText(p.alt)}${p.speed == null ? ' ' + trend(p.vrate) : ` ${trend(p.vrate) || '–'} ${p.speed} kt`}`;
-    const bw = Math.max(l1.length, l2.length) * f2 * 0.5 + 6, bh = f2 * 2 + 6, gap = o === hot ? HR + 8 : 14 * s;
+    const p = o.p, f2 = o.inside || labelAll ? fs : fs - 3, l1 = (p.flight || p.hex) + (p.type ? ' ' + p.type : ''), l2 = (p.watch ? p.watch.word + ' · ' : '') + (p.alt == null ? (p.speed == null ? '' : `${p.speed} kt`) : `${altText(p.alt)}${p.speed == null ? ' ' + trend(p.vrate) : ` ${trend(p.vrate) || '–'} ${p.speed} kt`}`);
+    const bw = Math.max(l1.length, l2.length) * f2 * 0.5 + 6, bh = f2 * 2 + 6, gap = o === hot ? HR + 8 : (p.watch ? 21 : 14) * s;
     const spots = [['start', o.x + gap, o.y - bh / 2], ['end', o.x - gap, o.y - bh / 2], ['start', o.x + gap, o.y + 4], ['start', o.x + gap, o.y - bh - 4], ['end', o.x - gap, o.y + 4], ['end', o.x - gap, o.y - bh - 4], ['middle', o.x, o.y + R + 2], ['middle', o.x, o.y - R - bh - 2]];
     const boxOf = ([a, x, y]) => ({ a, x, y, x0: a === 'start' ? x : a === 'end' ? x - bw : x - bw / 2, x1: a === 'start' ? x + bw : a === 'end' ? x : x + bw / 2, y0: y, y1: y + bh });
     // a label keeps the spot it had last time for as long as that spot stays clear, so labels don't hop as planes move
     const key = `${w}:${p.hex}`, prev = LABEL_SPOT.get(key), order = prev != null ? [prev, ...spots.keys()].filter((k, i, a) => a.indexOf(k) === i) : [...spots.keys()];
-    const pick = order.find((k) => !clash(boxOf(spots[k]), o)), k = pick ?? (o.inside || labelAll || o === hot ? (prev ?? 0) : null);
+    const pick = order.find((k) => !clash(boxOf(spots[k]), o)), k = pick ?? (o.inside || labelAll || p.watch || o === hot ? (prev ?? Math.max(0, spots.findIndex((q) => { const b = boxOf(q); return b.x0 >= 4 && b.x1 <= w - 4 && b.y0 >= 4 && b.y1 <= h - 4; }))) : null);
     if (k == null) { LABEL_SPOT.delete(key); continue; }
     LABEL_SPOT.set(key, k); const b = boxOf(spots[k]);
     taken.push(b);
-    o.label = `<g font-size="${f2}" font-weight="600" stroke="#000" stroke-width="4" paint-order="stroke" text-anchor="${b.a}"${o.inside || labelAll ? '' : ' opacity=".8"'}><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 0.92).toFixed(1)}" fill="#fff">${esc(p.flight || p.hex)}${p.type ? `<tspan font-weight="500" fill="#c8d2de" font-size="${Math.round(f2 * 0.8)}"> ${esc(p.type)}</tspan>` : ''}</text><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 1.95).toFixed(1)}" fill="${altColor(p.alt)}">${esc(l2)}</text></g>`;
+    o.label = `<g font-size="${f2}" font-weight="600" stroke="#000" stroke-width="4" paint-order="stroke" text-anchor="${b.a}"${o.inside || labelAll ? '' : ' opacity=".8"'}><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 0.92).toFixed(1)}" fill="#fff">${esc(p.flight || p.hex)}${p.type ? `<tspan font-weight="500" fill="#c8d2de" font-size="${Math.round(f2 * 0.8)}"> ${esc(p.type)}</tspan>` : ''}</text><text x="${b.x.toFixed(1)}" y="${(b.y + f2 * 1.95).toFixed(1)}" fill="${p.watch ? watchColor(p.watch) : altColor(p.alt)}">${esc(l2)}</text></g>`;
   }
   // far planes are drawn first so anything inside the ring always sits on top
-  for (const o of items.slice().sort((a, b) => (a.p.hex === hi) - (b.p.hex === hi) || (a.inside - b.inside) || (b.miles - a.miles))) g += (o === hot ? `<g fill="none" stroke="#fff" stroke-width="${3 * s}"><circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${HR - 6}"/><circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${HR - 6}"><animate attributeName="r" from="${HR - 6}" to="${HR + 14}" dur="1s" repeatCount="indefinite"/><animate attributeName="opacity" from="1" to="0" dur="1s" repeatCount="indefinite"/></circle></g><g font-size="${fs - 4}" font-weight="700" letter-spacing="2" text-anchor="middle"><rect x="${(o.x - 34 * s).toFixed(1)}" y="${(o.y - HR - fs - 8).toFixed(1)}" width="${68 * s}" height="${fs + 4}" rx="4" fill="#fff"/><text x="${o.x.toFixed(1)}" y="${(o.y - HR - 11).toFixed(1)}" fill="#000">NEW</text></g>` : '') + `<path d="M0 ${-12 * s}L${9 * s} ${10 * s}L0 ${5 * s}L${-9 * s} ${10 * s}Z" fill="${altColor(o.p.alt)}" stroke="#000" stroke-width="1.5" transform="translate(${o.x.toFixed(1)} ${o.y.toFixed(1)}) rotate(${o.p.track ?? 0})"/>` + (o.label || '');
+  for (const o of items.slice().sort((a, b) => (a.p.hex === hi) - (b.p.hex === hi) || (a.inside - b.inside) || (b.miles - a.miles))) g += (o === hot ? `<g fill="none" stroke="#fff" stroke-width="${3 * s}"><circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${HR - 6}"/><circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${HR - 6}"><animate attributeName="r" from="${HR - 6}" to="${HR + 14}" dur="1s" repeatCount="indefinite"/><animate attributeName="opacity" from="1" to="0" dur="1s" repeatCount="indefinite"/></circle></g><g font-size="${fs - 4}" font-weight="700" letter-spacing="2" text-anchor="middle"><rect x="${(o.x - 34 * s).toFixed(1)}" y="${(o.y - HR - fs - 8).toFixed(1)}" width="${68 * s}" height="${fs + 4}" rx="4" fill="#fff"/><text x="${o.x.toFixed(1)}" y="${(o.y - HR - 11).toFixed(1)}" fill="#000">NEW</text></g>` : o.p.watch ? `<circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="${(17 * s).toFixed(1)}" fill="none" stroke="${watchColor(o.p.watch)}" stroke-width="${2.5 * s}"/>` : '') + `<path d="M0 ${-12 * s}L${9 * s} ${10 * s}L0 ${5 * s}L${-9 * s} ${10 * s}Z" fill="${altColor(o.p.alt)}" stroke="#000" stroke-width="1.5" transform="translate(${o.x.toFixed(1)} ${o.y.toFixed(1)}) rotate(${o.p.track ?? 0})"/>` + (o.label || '');
+  // the plane being called out is beyond the edge of this map: an arrow at the edge points to it
+  const away = hi && !hot && (d.planes || []).find((p) => p.hex === hi);
+  if (away) { const q = livePos(away), ang = Math.atan2(q.e, q.n), k = Math.min((w / 2 - 90) / (Math.abs(Math.sin(ang)) || 1e-9), (h / 2 - 90) / (Math.abs(Math.cos(ang)) || 1e-9)), x = cx + Math.sin(ang) * k, y = cy - Math.cos(ang) * k, c = away.watch ? watchColor(away.watch) : '#fff';
+    g += `<path d="M0 -44L26 6H10V36H-10V6H-26Z" fill="${c}" stroke="#000" stroke-width="2" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(ang * 180 / Math.PI).toFixed(1)})"/><text x="${(cx + Math.sin(ang) * (k - 90)).toFixed(1)}" y="${(cy - Math.cos(ang) * (k - 90) + 12).toFixed(1)}" text-anchor="middle" font-size="36" font-weight="700" fill="#fff" stroke="#000" stroke-width="6" paint-order="stroke">${Math.round(q.miles)} mi</text>`; }
   return `<svg class="fill" viewBox="0 0 ${w} ${h}" role="img" aria-label="Aircraft around home">${g}</svg>`;
 }
 const seen = new Set(); let firstPlanes = true;
+// Special planes (military, emergencies, your list and so on; the server decides) get their own alert: once when they come
+// within the wider watch distance, and again when they reach the ring. Favorite jets, heavy jets and helicopters wait for the ring.
+const watched = new Map(), WATCH_RANK = ['emergency', 'list', 'military', 'rare', 'jets', 'heavy', 'helicopter'];
+const watchColor = (w) => (w.kind === 'emergency' ? '#ff5147' : '#ff7ad9');
+function checkWatched(d) {
+  const W = CFG.watch || {}, now = Date.now(); if (!W.seconds) return;
+  for (const [hex, q] of watched) if (now - q.at > 600000) watched.delete(hex); // gone ten minutes: may alert again
+  const due = [];
+  for (const p of d.planes) {
+    if (!p.watch) continue;
+    const stage = p.miles <= d.ringMiles ? 2 : p.miles <= W.miles && !/jets|heavy|helicopter/.test(p.watch.kind) ? 1 : 0, q = watched.get(p.hex);
+    if (q) q.at = now;
+    if (stage > (q ? q.stage : 0)) { if (firstPlanes) watched.set(p.hex, { stage, at: now }); else due.push([p, stage]); }
+  }
+  if (!due.length || chanId() !== 'main' || (S.alertWatch && now < alertUntil)) return; // one at a time; the rest wait their turn
+  due.sort((a, b) => WATCH_RANK.indexOf(a[0].watch.kind) - WATCH_RANK.indexOf(b[0].watch.kind) || a[0].miles - b[0].miles);
+  const [p, stage] = due[0]; watched.set(p.hex, { stage, at: now }); seen.add(p.hex); showAlert(p, W.seconds * 1000);
+}
 function checkNewPlanes() {
   const d = S.planes; if (!d || !d.planes) return;
+  checkWatched(d);
   const inside = d.planes.filter((p) => p.miles <= d.ringMiles);
   const fresh = inside.filter((p) => !seen.has(p.hex));
   inside.forEach((p) => seen.add(p.hex));
@@ -213,16 +238,17 @@ function routeOf(p) {
     fetch(`api/route?cs=${encodeURIComponent(cs)}&lat=${p.lat}&lon=${p.lon}`).then((r) => r.json()).then((j) => { if (j.error || j.known == null) return; S.routes[cs] = { ...j, until: Date.now() + 6 * 3600000 }; try { R.planeScreen(); if (S.alertHex) renderAlert(); } catch (e) { /* redrawn on the next update */ } }).catch(() => {}); }
   const r = S.routes[cs]; return r && r.known && r.onRoute !== false ? r : null;
 }
-function showAlert(p) {
-  alertUntil = Date.now() + ALERT_MS; S.alertHex = p.hex; chime(); show(); renderAlert(); drawGlass();
+let alertLen = 20000;
+function showAlert(p, ms) {
+  alertLen = ms || ALERT_MS; S.alertWatch = !!ms; alertUntil = Date.now() + alertLen; S.alertHex = p.hex; chime(); show(); renderAlert(); drawGlass();
 }
 function renderAlert() {
   const p = (S.planes && S.planes.planes || []).find((x) => x.hex === S.alertHex); if (!p) return;
   const rt = routeOf(p);
   const routeLine = rt ? `<div class="num" style="font-size:58px;line-height:1.05">${esc(rt.from.code)} <span class="acc">→</span> ${esc(rt.to.code)}</div><div style="font-size:30px">${esc(rt.from.city)} to ${esc(rt.to.city)}</div>` : '';
   $('s-alert').innerHTML = `<div class="tile flush" style="width:1000px;flex:none"><img class="fill" src="img/base-home" alt=""><div class="fill" data-psvg="1000,1000,1,,${esc(p.hex)}">${planeSvg(1000, 1000, true, '', p.hex)}</div></div>
-  <div class="grow" style="display:flex;flex-direction:column;gap:22px"><div class="lab acc">New inside ${S.planes.ringMiles} miles</div>
-  <div class="num" style="font-size:120px">${esc(p.flight || p.hex.toUpperCase())}</div><div class="mut" style="font-size:36px">${esc([rt ? rt.airline : null, p.type || 'Type not reported'].filter(Boolean).join(' · '))}</div>${routeLine}
+  <div class="grow" style="display:flex;flex-direction:column;gap:22px">${p.watch ? `<div class="row" style="gap:18px"><span class="num" style="font-size:44px;line-height:1;padding:8px 18px 10px;border-radius:10px;background:${watchColor(p.watch)};color:#1b0a16">${esc(p.watch.word)}</span><span class="lab">${p.miles <= S.planes.ringMiles ? `inside ${S.planes.ringMiles} miles` : 'in the area'}</span></div>` : `<div class="lab acc">New inside ${S.planes.ringMiles} miles</div>`}
+  <div class="num" style="font-size:120px">${esc(p.flight || p.hex.toUpperCase())}</div><div class="mut" style="font-size:36px">${esc([rt ? rt.airline : null, p.typeName || p.type || 'Type not reported', p.watch && p.reg && p.reg !== p.flight ? p.reg : null].filter(Boolean).join(' · '))}</div>${routeLine}
   <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 24px">
   <div><div class="lab">Altitude</div><div class="num" style="font-size:76px">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</div></div>
   <div><div class="lab">Speed</div><div class="num" style="font-size:76px">${dash(p.speed)} <small>kt</small></div></div>
@@ -369,15 +395,17 @@ const R = {
     const d = S.planes || {}, el = $('s-planes');
     if (!CFG.adsb.configured) { el.innerHTML = '<div class="tile grow"><div class="lab">Planes</div><div class="err">No plane feed set in config.json</div></div>'; return; }
     // the map takes three quarters of the width; everything on it is listed, nearest first
-    const MW = 1180, MH = 904, halfN = CFG.adsb.mapMiles, halfE = halfN * MW / MH;
+    const MW = 1180, MH = 904, halfN = CFG.adsb.planesMiles, halfE = halfN * MW / MH;
     const on = (d.planes || []).filter((p) => { const r = p.bearing * Math.PI / 180; return Math.abs(p.miles * Math.sin(r)) < halfE && Math.abs(p.miles * Math.cos(r)) < halfN; });
-    const inside = on.filter((p) => p.miles <= d.ringMiles).length, max = 12;
-    const rows = on.slice(0, max).map((p) => `<div class="row" style="gap:12px;padding:7px 0;border-bottom:1px solid var(--line)"><div style="width:8px;height:40px;border-radius:3px;background:${altColor(p.alt)};flex:none"></div>
+    const inside = on.filter((p) => p.miles <= d.ringMiles).length, max = 10;
+    // special planes head the list, even when they are just off the map
+    const list = [...(d.planes || []).filter((p) => p.watch && (on.includes(p) || p.miles <= (CFG.watch || {}).miles)), ...on.filter((p) => !p.watch)];
+    const rows = list.slice(0, max).map((p) => `<div class="row" style="gap:12px;padding:7px ${p.watch ? '10px' : '0'};${p.watch ? `margin:0 -10px;border-radius:8px;background:${watchColor(p.watch)}26;` : ''}border-bottom:1px solid var(--line)"><div style="width:8px;height:40px;border-radius:3px;background:${altColor(p.alt)};flex:none"></div>
       <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="num" style="font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.flight || p.hex.toUpperCase())} <small class="mut" style="font-size:20px">${esc(p.type || '')}</small></span><span class="num" style="font-size:28px;white-space:nowrap;color:${altColor(p.alt)}">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</span></div>
-      <div class="row between mut" style="font-size:21px;gap:10px"><span style="white-space:nowrap">${p.miles} mi ${compass(p.bearing)}</span>${(() => { const r = routeOf(p); return r ? `<span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.from.code)} → ${esc(r.to.code)} <span class="mut">${esc(r.to.city)}</span></span>` : '<span></span>'; })()}<span style="white-space:nowrap">${p.speed == null ? '' : p.speed + ' kt'}</span></div></div></div>`).join('');
-    el.innerHTML = `<div class="tile flush" style="width:${MW}px;flex:none"><img class="fill" src="img/base-home-planes" alt=""><div class="fill" data-psvg="${MW},${MH},1,p">${planeSvg(MW, MH, true, 'p')}</div></div>
+      <div class="row between mut" style="font-size:21px;gap:10px"><span style="white-space:nowrap">${p.miles} mi ${compass(p.bearing)}</span>${p.watch ? `<span style="color:${watchColor(p.watch)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.watch.word)}${p.typeName ? ` · ${esc(p.typeName)}` : ''}</span>` : (() => { const r = routeOf(p); return r ? `<span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.from.code)} → ${esc(r.to.code)} <span class="mut">${esc(r.to.city)}</span></span>` : '<span></span>'; })()}<span style="white-space:nowrap">${p.speed == null ? '' : p.speed + ' kt'}</span></div></div></div>`).join('');
+    el.innerHTML = `<div class="tile flush" style="width:${MW}px;flex:none"><img class="fill" src="img/base-area" alt="" style="filter:brightness(.62) saturate(.8)"><img class="fill" src="img/lines-area" alt="" style="filter:brightness(2.1) contrast(1.1);opacity:.9"><div class="fill" data-psvg="${MW},${MH},1,p">${planeSvg(MW, MH, true, 'p')}</div></div>
       <div class="tile grow" style="gap:2px;min-width:0;padding:22px 24px"><div class="lab acc">Overhead${d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div><div class="lab" style="padding-bottom:6px">${d.error ? 'Plane feed not answering' : `${on.length} on the map · ${inside} inside ${d.ringMiles} mi`}</div>
-      ${d.error ? `<div class="err" style="font-size:20px;padding-top:12px">Tried ${esc(d.network)} and none answered: ${esc(d.error)}</div>` : rows || '<div class="mut" style="font-size:24px;padding-top:12px">Nothing in the air nearby right now</div>'}${on.length > max ? `<div class="mut" style="font-size:19px;padding-top:8px">and ${on.length - max} more</div>` : ''}${d.fellBack ? `<div class="mut push" style="font-size:18px">${esc(d.fellBack.join(', '))} did not answer, so this is from ${esc(d.network || 'your receiver')}</div>` : ''}
+      ${d.error ? `<div class="err" style="font-size:20px;padding-top:12px">Tried ${esc(d.network)} and none answered: ${esc(d.error)}</div>` : rows || '<div class="mut" style="font-size:24px;padding-top:12px">Nothing in the air nearby right now</div>'}${list.length > max ? `<div class="mut" style="font-size:19px;padding-top:8px">and ${list.length - max} more</div>` : ''}${d.fellBack ? `<div class="mut push" style="font-size:18px">${esc(d.fellBack.join(', '))} did not answer, so this is from ${esc(d.network || 'your receiver')}</div>` : ''}
       ${(d.noPosition || []).length ? `<div class="mut push" style="font-size:19px">Heard, no position: ${d.noPosition.map((q) => esc(q.flight || q.hex.toUpperCase()) + ' ' + q.rssi + ' dB').join(' · ')}</div>` : ''}</div>`;
   },
   planes() {
@@ -470,6 +498,85 @@ const R = {
     $('m-tides').innerHTML = pins + `<svg viewBox="0 0 1480 880" style="position:absolute;left:0;top:0;width:1480px;height:880px;pointer-events:none">${leaders}${flows}</svg>` + `<div class="pin" style="left:${hx}px;top:${hy}px"></div><div class="tag" style="left:${hLeft ? hx - 14 : hx + 14}px;top:${hy - 12}px;color:var(--acc);${hLeft ? 'transform:translateX(-100%)' : ''}">Home</div>`;
     $('a-tides').innerHTML = `<div class="card grow"><div class="row between"><div class="lab">Feet above low water</div><div class="lab acc">vs predicted</div></div>${rows}<div class="mut push" style="font-size:21px">The amber number is the live gauge minus the predicted tide: wind, pressure and river flow.${((S.flow || {}).passes || []).length ? ' Arrows: predicted current at the passes.' : ''} Drifting water: heading <span style="color:#4fd1c5">toward a rising coast</span> or <span style="color:#f5a65b">away from a falling one</span>.</div></div>`;
     flowStart(true);
+  },
+  // Space: the next launch with its countdown, what else is coming up, and what can be seen in the sky from home.
+  launches() { R.space(); }, sky() { R.space(); },
+  space() {
+    const d = S.launches, v = S.sky, now = Date.now(), day = (t) => new Date(t).toDateString(), dn = (t) => (day(t) === day(now) ? 'Today' : day(t) === day(now + 86400000) ? 'Tomorrow' : new Date(t).toLocaleDateString('en-US', t - now < 6 * 86400000 ? { weekday: 'long' } : { weekday: 'short', month: 'short', day: 'numeric' }));
+    // a launch without a firm time: the day, the month or the quarter, whichever is known
+    const part = (x) => { const m = !x.day && /Month/.test(x.pr) && x.note && x.note.text.match(/\b(early|mid|late)[ -]([A-Z][a-z]+)/i); return m && new Date(x.t).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' }).startsWith(m[2].slice(0, 3)) ? m[1].toLowerCase() : null; }; // "NET late January"
+    const rough = (x) => { const q = new Date(x.t), z = { timeZone: 'UTC' }; return x.day ? dn(x.t) + (/Hour|Morning|Afternoon/.test(x.pr) ? ' ~' + time(x.t) : '') : /Month/.test(x.pr) ? (part(x) ? part(x)[0].toUpperCase() + part(x).slice(1) + ' ' : '') + q.toLocaleDateString('en-US', { month: 'long', ...z }) : /Quarter/.test(x.pr) ? ['Jan–Mar', 'Apr–Jun', 'Jul–Sep', 'Oct–Dec'][+x.pr.slice(-1) - 1] || 'Later' : q.getUTCFullYear() + ''; };
+    const DONE = { Success: ['Launched', '#5fe08a'], Failure: ['Failed', '#ff7b70'], 'Partial Failure': ['Partly failed', '#ff9a3c'] };
+    let left = failed(d, 'launches'), right = failed(v, 'sky passes'), list = '';
+    if (left) left = `<div class="tile" style="display:flex;flex-direction:column;flex:1">${left}</div>`; else {
+      const M = d.mine, W = d.world, ago = (x) => now - x.t, open = (x) => x.exact && !DONE[x.status] && ago(x) < 3 * 3600000;
+      // the card belongs to the next one from your own launch sites, or the one that just went
+      const top = M.find((x) => open(x) && x.t - now < 3600000) || M.find((x) => DONE[x.status] && ago(x) < 3 * 3600000) || M.find((x) => !DONE[x.status] && ago(x) < 3 * 3600000) || W.find((x) => open(x) && x.us) || W.find(open) || W[0], own = M.includes(top);
+      if (top) {
+        const x = top, done = DONE[x.status], hold = /hold/i.test(x.status), wide = x.close - x.open > 60000, m = x.t - now;
+        const st = done || (x.status === 'In Flight' ? ['In flight', '#5fe08a'] : hold ? ['On hold', '#ff9a3c'] : m < 0 ? ['Waiting for word', '#ffd24a'] : x.status === 'Go' ? ['Go', '#5fe08a'] : ['Time not firm', '#ffd24a']);
+        const localize = (t) => t.replace(/(?:([A-Z][a-z]{2}) (\d{1,2}) )?at (\d\d):(\d\d)(?::\d\d)? UTC/, (_, mo, da, h, mi) => { const q = new Date(x.t); if (mo) q.setUTCMonth('JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(mo) / 3, +da); q.setUTCHours(+h, +mi, 0, 0); return (day(q) === day(x.t) ? '' : q.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' at ') + time(q); });
+        left = `<div class="tile" style="display:flex;flex-direction:column;flex:none;height:452px;position:relative;overflow:hidden;gap:10px;justify-content:flex-start">${x.photo ? `<img src="${esc(x.photo.url)}" alt="" onerror="this.remove()" style="position:absolute;right:0;top:0;width:52%;height:100%;object-fit:cover;opacity:.55;-webkit-mask-image:linear-gradient(90deg,transparent,#000 70%);mask-image:linear-gradient(90deg,transparent,#000 70%)"><div style="position:absolute;right:14px;bottom:8px;font-size:14px;color:#fff;opacity:.7">${esc(x.photo.credit)}</div>` : ''}
+          <div style="position:relative;display:flex;flex-direction:column;gap:8px;height:100%"><div class="lab acc">${done ? 'Just launched' : own ? 'Next from ' + (/Starbase/.test(x.where) ? 'Starbase' : /FL$/.test(x.where) ? 'the Cape' : esc(x.where)) : 'Next launch'}</div>
+          <div class="num" style="font-size:54px">${esc(x.mission || x.rocket)}</div><div style="font-size:27px">${esc(x.rocket)} <span class="mut">· ${esc(x.who)} · ${esc(x.where)}</span></div>
+          <div class="num" id="sp-clock" data-t="${x.t}" data-hold="${done || hold || m < -60000 ? 1 : ''}" style="font-size:112px;line-height:1.04;font-variant-numeric:tabular-nums">${done ? time(x.t) : x.exact ? countdown(m) : rough(x)}</div>
+          <div class="row" style="gap:14px;font-size:27px"><span style="background:${st[1]};color:#08120b;font-weight:700;border-radius:8px;padding:3px 14px">${st[0]}</span><span>${x.exact ? dn(x.t) + ' ' + time(x.t) : ''}${!done && x.exact && (wide || x.status === 'Go') ? `<span class="mut"> · ${wide ? 'window until ' + time(x.close) : 'one exact moment'}</span>` : ''}</span></div>
+          <div class="push" style="font-size:22px;line-height:29px">${!done && (x.moved || x.odds != null) ? `<div>${[x.moved ? `<span style="color:#ffd24a">Moved from ${day(x.moved.from) === day(x.t) ? '' : dn(x.moved.from) + ' '}${time(x.moved.from)}</span>` : '', x.odds != null ? `Weather ${x.odds}% good` : ''].filter(Boolean).join('<span class="mut"> · </span>')}</div>` : ''}${x.booster ? `<div>Booster ${esc(x.booster.id)}, flight ${x.booster.flight}${x.booster.land ? `<span class="mut"> · landing at ${esc(x.booster.land)}</span>` : ''}</div>` : ''}${x.note ? `<div class="mut" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:900px">Latest, ${day(x.note.at) === day(now) ? time(x.note.at) : new Date(x.note.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}: ${esc(localize(x.note.text).replace(/\s*\(see http.*$/, ''))}</div>` : ''}</div></div></div>`;
+      }
+      const place = (x) => { const w = x.where.split(', '); return w.length > 1 ? w[w.length - 1].replace(/^FL$/, 'Florida').replace(/^CA$/, 'California').replace(/^TX$/, 'Starbase').replace(/^VA$/, 'Virginia') : x.where; };
+      // days to go: counted by the calendar; without a set date, from the earliest it could be, so "8+"
+      const netIcon = '<svg viewBox="0 0 20 20" width="19" height="19" style="vertical-align:-2px;margin-right:6px" fill="none" stroke="#ffd24a" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="8" stroke-dasharray="3.2 3.1"/><path d="M10 6v4.4l2.6 1.6"/></svg>';
+      const togo = (x) => { const q = new Date(x.t); let t = x.t; if (!x.day) { const mo = /Quarter/.test(x.pr) ? Math.floor(q.getUTCMonth() / 3) * 3 : /Month/.test(x.pr) ? q.getUTCMonth() : 0; t = new Date(q.getUTCFullYear(), mo, { mid: 11, late: 21 }[part(x)] || 1).getTime(); } const n = Math.max(0, Math.round((new Date(t).setHours(12, 0, 0, 0) - new Date(now).setHours(12, 0, 0, 0)) / 86400000)); return x.day ? (n === 0 ? 'Today' : n + (n === 1 ? ' day' : ' days')) : n + '+ days'; };
+      const row = (x) => { const q = DONE[x.status]; return `<div style="border-top:1px solid var(--line);padding:5px 0 6px;white-space:nowrap"><div class="row between" style="gap:14px"><span style="font-size:24px;line-height:30px;font-weight:600;overflow:hidden;text-overflow:ellipsis">${esc(x.mission || x.rocket)}</span><span class="num" style="font-size:28px;line-height:30px;${q ? 'color:' + q[1] : ''}">${q ? q[0] : togo(x)}</span></div><div class="row between mut" style="gap:14px;font-size:20px;line-height:25px"><span style="overflow:hidden;text-overflow:ellipsis">${esc(x.rocket)} · ${esc(place(x))}</span><span>${x.day ? '' : netIcon}${x.exact ? new Date(x.t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ', ' + time(x.t) : x.day ? new Date(x.t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : rough(x)}</span></div></div>`; };
+      const mine = M.filter((x) => x !== top && ago(x) < 6 * 3600000).slice(0, 8), rest = W.filter((x) => x !== top && x.day && ago(x) < 3 * 3600000 && !DONE[x.status]).slice(0, 11 - mine.length), shown = [...mine, ...rest];
+      list = `<div class="tile" style="flex:1;min-height:0;overflow:hidden;gap:0;padding:22px 26px 16px">${mine.length ? `<div class="lab acc" style="margin-bottom:6px">After that</div>${mine.map(row).join('')}` : ''}${rest.length ? `<div class="lab" style="margin:${mine.length ? 12 : 0}px 0 6px">Everywhere else</div>${rest.map(row).join('')}` : ''}${shown.some((x) => !x.day) ? `<div class="mut push" style="font-size:19px;padding-top:8px">${netIcon}No earlier than this. The day isn't set yet.</div>` : ''}</div>`;
+    }
+    if (right) right = `<div class="tile" style="display:flex;flex-direction:column;flex:1">${right}</div>`; else {
+      const P = v.list.filter((p) => p.end > now), p = P[0], C = 236, RR = 196, pt = (az, el) => { const r = RR * (90 - el) / 90, a = az * Math.PI / 180; return [C - r * Math.sin(a), C - r * Math.cos(a)]; }; // looking up, so east is on the left
+      const W = (az) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(az / 45) % 8], col = (q) => (q.kind === 'iss' ? 'var(--acc)' : '#6cc5ff');
+      let dome = `<circle cx="${C}" cy="${C}" r="${RR}" fill="#0a1626" stroke="var(--line)" stroke-width="2"/>${[30, 60].map((e) => `<circle cx="${C}" cy="${C}" r="${RR * (90 - e) / 90}" fill="none" stroke="#fff" opacity=".14" stroke-dasharray="3 7"/>`).join('')}${[['N', C, 26], ['S', C, 2 * C - 10], ['E', 18, C + 8], ['W', 2 * C - 18, C + 8]].map(([t, x, y]) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="23" font-weight="600" fill="var(--mut)">${t}</text>`).join('')}`;
+      if (p) { const q = p.track.map(([a, e]) => pt(a, e)), k = q.length, b = q[k - 1], a = q[Math.max(0, k - 4)], g = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+        dome += `<path d="M${q.map((z) => z.map((n) => n.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="${col(p)}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${q[0][0]}" cy="${q[0][1]}" r="7" fill="${col(p)}"/><path d="M14 0L-8 -11L-8 11Z" transform="translate(${b[0]} ${b[1]}) rotate(${g})" fill="${col(p)}"/>`;
+        if (now >= p.start && now <= p.end) { const z = q[Math.min(k - 1, Math.floor((now - p.start) / 10000))]; dome += `<circle cx="${z[0]}" cy="${z[1]}" r="10" fill="#fff"><animate attributeName="r" values="8;14;8" dur="1.2s" repeatCount="indefinite"/></circle>`; } }
+      const peakAt = (q) => q.start + 10000 * q.track.reduce((m, x, i, l) => (x[1] > l[m][1] ? i : m), 0), mi = (q) => Math.max(1, Math.round((q.end - q.start) / 60000)), when = (q) => `${dn(q.start)} ${time(q.start)}`;
+      const unseen = v.trains.filter((t) => !P.some((q) => q.kind === 'train' && q.name.startsWith(t.name)));
+      right = `<div class="tile" style="flex:1;min-height:0;overflow:hidden;flex-direction:row;gap:26px;padding:22px 28px"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px"><div class="lab acc">In your sky</div>${p ? `<div class="num" style="font-size:40px;color:${col(p)}">${esc(p.name)}</div><div style="font-size:25px;line-height:32px">${now >= p.start ? '<b>Overhead now</b>' : 'Starts ' + when(p).replace(/^To/, 'to')}<span class="mut"> · highest ${time(peakAt(p))} · gone by ${time(p.end + 10000)}</span></div><div class="mut" style="font-size:22px;line-height:28px">Look ${W(p.track[0][0])}. It ${p.max >= 65 ? 'goes nearly overhead' : p.max >= 35 ? 'climbs high' : 'stays low'} and ${p.fades ? 'fades out' : 'sets'} in the ${W(p.track[p.track.length - 1][0])}.${p.sky ? ' Forecast: ' + esc(p.sky.toLowerCase()) + '.' : ''}</div>` : '<div style="font-size:26px">Nothing to see in the next 10 days</div>'}
+        <div style="font-size:21px;line-height:34px;margin-top:4px">${P.slice(1, 5).map((q) => `<div style="display:grid;grid-template-columns:240px 1fr auto;border-top:1px solid var(--line);white-space:nowrap"><span>${when(q)}</span><span style="color:${col(q)}">${esc(q.name)}</span><span class="mut">${q.max}° up · ${mi(q)} min</span></div>`).join('')}</div>
+        <div class="mut push" style="font-size:18px">${unseen.length ? unseen.map((t) => `${esc(t.name)} train of ${t.count} is up, but not visible here this week`).join('<br>') : v.trains.length ? '' : 'No satellite trains up right now. They show for a few days after a Starlink launch.'}</div></div>
+        <svg viewBox="0 0 ${2 * C} ${2 * C}" style="width:372px;height:372px;align-self:center;flex:none" role="img" aria-label="Path across the sky, looking up">${dome}</svg></div>`;
+    }
+    $('s-space').innerHTML = `<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:24px">${left}${right}</div><div style="width:620px;flex:none;display:flex;flex-direction:column">${list}</div>`;
+  },
+  // Airport delays: every big airport is a light that grows and turns from green to red with its delay; ground stops pulse.
+  delays() {
+    const d = S.delays, bad = failed(d, 'airport delays'); if (bad) { $('a-delays').innerHTML = `<div class="card grow">${bad}</div>`; return; }
+    const U = CFG.us, X = (lon) => (lon - U.w) / (U.e - U.w) * 1480, Y = (lat) => 40 + (U.n - lat) / (U.n - U.s) * 800, on = new Map(d.list.map((x) => [x.id, x]));
+    const col = (x) => (x.kind === 'closed' ? '#c9d3dd' : x.kind === 'stop' ? '#ff3b30' : x.avg >= 90 ? '#ff5a4f' : x.avg >= 45 ? '#ff9a3c' : '#ffd24a'), hm = (m) => { m = Math.round(m); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : m + ' min'; };
+    const amount = (x) => (x.kind === 'closed' ? 'Closed' : x.kind === 'stop' ? 'Ground stop' : x.lo != null && x.hi != null ? `${x.lo}–${x.hi} min` : x.avg == null ? 'Delays' : hm(x.avg));
+    const led = (x, y, c, r, pulse) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${pulse ? `<circle r="${r}" fill="none" stroke="${c}" stroke-width="3"><animate attributeName="r" from="${r}" to="${r * 3.2}" dur="1.4s" repeatCount="indefinite"/><animate attributeName="opacity" from=".9" to="0" dur="1.4s" repeatCount="indefinite"/></circle>` : ''}<circle r="${r * 2.4}" fill="${c}" opacity=".16"/><circle r="${r * 1.6}" fill="${c}" opacity=".22"/><circle r="${r}" fill="${c}"/><circle r="${r * 0.4}" fill="#fff" opacity=".85"/></g>`;
+    let g = ''; const taken = [], size = (x) => (x.kind === 'stop' || x.kind === 'closed' ? 13 : 8 + Math.min(12, (x.avg || 15) / 12));
+    for (const [id, lat, lon] of d.hubs) if (!on.has(id)) g += led(X(lon), Y(lat), '#3ecf6e', 4);
+    const shown = d.list.filter((x) => x.lon > U.w && x.lon < U.e && x.lat > U.s && x.lat < U.n).map((x) => ({ x, px: X(x.lon), py: Y(x.lat), r: size(x) }));
+    for (const o of shown) taken.push({ x0: o.px - o.r - 4, x1: o.px + o.r + 4, y0: o.py - o.r - 4, y1: o.py + o.r + 4 });
+    for (const o of shown.slice().sort((a, b) => b.r - a.r)) g += `<circle cx="${o.px}" cy="${o.py}" r="${o.r + 2.5}" fill="#05080c" opacity=".75"/>` + led(o.px, o.py, col(o.x), o.r, o.x.kind === 'stop');
+    // each delayed airport gets its code and delay beside it, on the first side that is clear; packed ones get a line to theirs
+    for (const o of shown) {
+      const a = amount(o.x), w = Math.max(a.length * 12.5, 52), h = 54, at = (dx, dy) => ({ x0: dx < 0 ? o.px + dx - w : o.px + dx, x1: dx < 0 ? o.px + dx : o.px + dx + w, y0: o.py + dy - h / 2, y1: o.py + dy + h / 2, dx, dy });
+      const spots = [0, -44, 44, -88, 88, -132, 132, -176, 176].flatMap((dy) => { const k = o.r + 12 + Math.abs(dy) * 0.45; return [at(k, dy), at(-k, dy)]; });
+      const ok = (b) => b.x0 > 6 && b.x1 < 1474 && b.y0 > 6 && b.y1 < 874 && !taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0), b = spots.find(ok) || spots[0]; taken.push(b);
+      const left = b.dx < 0, tx = left ? b.x1 : b.x0, cy = (b.y0 + b.y1) / 2;
+      if (b.dy) g += `<path d="M${o.px} ${o.py}L${left ? tx + 5 : tx - 5} ${cy}" stroke="${col(o.x)}" stroke-width="1.5" opacity=".7"/>`;
+      g += `<g text-anchor="${left ? 'end' : 'start'}" stroke="#05080c" stroke-width="6" paint-order="stroke" font-weight="700"><text x="${tx}" y="${cy - 3}" font-size="27" fill="#fff">${esc(o.x.id)}${o.x.trend === 'worse' ? '<tspan fill="#ff7b70"> ▲</tspan>' : o.x.trend === 'better' ? '<tspan fill="#5fe08a"> ▼</tspan>' : ''}</text><text x="${tx}" y="${cy + 22}" font-size="24" fill="${col(o.x)}">${a}</text></g>`;
+    }
+    $('dl-pins').innerHTML = `<svg viewBox="0 0 1480 880" style="position:absolute;left:0;top:0;width:1480px;height:880px" role="img" aria-label="Airport delays across the United States">${g}</svg>`;
+    const T = { worse: ['Worse', '#ff7b70', '▲'], better: ['Better', '#5fe08a', '▼'], steady: ['Steady', 'var(--mut)', '●'] };
+    const max = Math.max(1, Math.min(d.list.length, d.next.length ? 5 : 7)), line = (x) => { const t = T[x.trend], end = x.until && Date.parse(x.until) - Date.now() < 36 * 3600000 ? time(x.until) : null;
+      return `<div style="border-left:6px solid ${col(x)};padding:1px 0 1px 13px"><div class="row between" style="gap:10px;white-space:nowrap"><span class="num" style="font-size:31px;line-height:34px">${esc(x.id)} <small class="mut" style="font-size:19px;overflow:hidden">${esc(x.name.length > 15 ? x.name.split(' ')[0] : x.name)}</small></span><span class="num" style="font-size:${x.kind === 'stop' ? 25 : 31}px;line-height:34px;color:${col(x)}">${x.kind === 'program' && x.avg != null ? '<small class="mut" style="font-size:18px">avg</small> ' : ''}${amount(x)}</span></div>
+        <div style="font-size:20px;line-height:25px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((x.why || x.way || '').replace(/thunderstorms/i, (m) => (m[0] === 'T' ? 'Storms' : 'storms')).replace(/^disabled aircraft.*/i, 'Stuck plane'))}${x.max ? ` <span class="mut">· longest ${hm(x.max)}</span>` : x.way ? ` <span class="mut">· ${x.way.toLowerCase()}</span>` : ''}</div>
+        <div style="font-size:19px;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t ? `<span style="color:${t[1]}">${t[2]} ${t[0]}${x.change ? `, ${x.change.min > 0 ? '+' : '−'}${hm(Math.abs(x.change.min))}` : ''}</span>` : ''}${end ? `<span class="mut">${t ? ' · until' : 'Until'} ${end}</span>` : ''}</div></div>`; };
+    const nx = d.next.slice(0, 4).map((n) => `<div class="row between" style="font-size:20px;line-height:26px;gap:10px;white-space:nowrap"><span><b>${esc(n.id)}</b> <span class="mut">${esc(n.what)}</span></span><span class="mut">${n.when && n.at ? n.when + ' ' + time(n.at) : esc(n.odds)}</span></div>`).join('');
+    $('a-delays').innerHTML = `<div class="card grow" style="gap:13px;min-height:0;overflow:hidden"><div class="lab acc">Right now</div>${d.list.length ? d.list.slice(0, max).map(line).join('') : '<div style="font-size:30px;font-weight:600">No delays at the big airports</div><div class="mut" style="font-size:21px">Every light is green</div>'}${d.list.length > max ? `<div class="mut" style="font-size:19px">and ${d.list.length - max} more</div>` : ''}</div>
+      ${nx ? `<div class="card" style="gap:5px"><div class="lab">Could be next</div>${nx}</div>` : ''}<div class="mut" style="font-size:17px;padding:0 6px">${d.ice.length ? `De-icing: ${d.ice.slice(0, 7).map(esc).join(', ')} · ` : ''}FAA · ${time(d.time)}</div>`;
   },
   metars() {
     if (!(CFG.elsewhereCount > 0) && !CFG.screens.includes('sports')) R.airportTile();
@@ -692,7 +799,7 @@ const R = {
     const vsMark = (Y) => { if (dT == null) return ''; const left = X(nowT) > W - Rm - 120, xb = X(nowT) + (left ? -10 : 10), sx = left ? -1 : 1, y1 = Y(tNow), y0 = Y(yNear.temp), ym = (y1 + y0) / 2, col = Math.abs(dT) < 0.5 ? 'var(--ink)' : dT > 0 ? 'var(--bad)' : 'var(--acc2)';
       return `<path d="M${xb} ${y1}h${8 * sx}V${y0}h${-8 * sx}" fill="none" stroke="${col}" stroke-width="3"/><text x="${xb + 16 * sx}" y="${ym + 4}" text-anchor="${left ? 'end' : 'start'}" font-size="34" font-weight="700" fill="${col}" stroke="#0b1220" stroke-width="6" paint-order="stroke">${Math.abs(dT) < 0.5 ? 'same' : (dT > 0 ? '+' : '−') + Math.abs(dT).toFixed(0) + '°'}</text><text x="${xb + 16 * sx}" y="${ym + 28}" text-anchor="${left ? 'end' : 'start'}" font-size="18" fill="var(--mut)" stroke="#0b1220" stroke-width="5" paint-order="stroke">vs yesterday</text>`; };
     g += row(46, 190, ['temp', 'dew'], 'TEMPERATURE AND DEW POINT · °F', 'var(--acc)', (Y) => vsMark(Y) + `<path d="${line('dew', Y)}" fill="none" stroke="var(--acc2)" stroke-width="3" stroke-dasharray="6 6"/><path d="${line('temp', Y)}" fill="none" stroke="var(--acc)" stroke-width="5"/><g opacity=".38"><path d="${line('dew', Y, Yp)}" fill="none" stroke="var(--acc2)" stroke-width="3" stroke-dasharray="6 6"/><path d="${line('temp', Y, Yp)}" fill="none" stroke="var(--acc)" stroke-width="5"/></g>`);
-    g += row(284, 130, ['wind', 'gust'], 'WIND · MPH · LINE IS AVERAGE, DOTS ARE GUSTS', 'var(--good)', (Y) => `<path d="${line('wind', Y)}" fill="none" stroke="var(--good)" stroke-width="4"/>${P.map((p) => (p.gust == null ? '' : `<circle cx="${X(p.t)}" cy="${Y(p.gust)}" r="3.5" fill="var(--good)" opacity=".7"/>`)).join('')}<g opacity=".38"><path d="${line('wind', Y, Yp)}" fill="none" stroke="var(--good)" stroke-width="4"/>${Yp.map((p) => (p.gust == null ? '' : `<circle cx="${X(p.t)}" cy="${Y(p.gust)}" r="3.5" fill="var(--good)" opacity=".7"/>`)).join('')}</g>`, true);
+    g += row(284, 130, ['wind', 'gust'], 'WIND · MPH · LINE IS AVERAGE, DOTS ARE GUSTS', 'var(--acc)', (Y) => `<path d="${line('wind', Y)}" fill="none" stroke="var(--acc)" stroke-width="4"/>${P.map((p) => (p.gust == null ? '' : `<circle cx="${X(p.t)}" cy="${Y(p.gust)}" r="3.5" fill="var(--acc)" opacity=".7"/>`)).join('')}<g opacity=".38"><path d="${line('wind', Y, Yp)}" fill="none" stroke="var(--acc)" stroke-width="4"/>${Yp.map((p) => (p.gust == null ? '' : `<circle cx="${X(p.t)}" cy="${Y(p.gust)}" r="3.5" fill="var(--acc)" opacity=".7"/>`)).join('')}</g>`, true);
     g += row(462, 130, ['solar'], 'SUN · WATTS PER SQUARE METER', 'var(--acc)', (Y) => { const dd = line('solar', Y), yy = line('solar', Y, Yp); return (dd ? `<path d="${dd}L${X(last.t)} ${Y(0)}L${X(P[0].t)} ${Y(0)}Z" fill="var(--acc)" opacity=".25"/><path d="${dd}" fill="none" stroke="var(--acc)" stroke-width="3"/>` : '') + (yy ? `<g opacity=".38"><path d="${yy}L${X(Yp[Yp.length - 1].t)} ${Y(0)}L${X(Yp[0].t)} ${Y(0)}Z" fill="var(--acc)" opacity=".25"/><path d="${yy}" fill="none" stroke="var(--acc)" stroke-width="3"/></g>` : ''); }, true);
     g += row(640, 130, ['rain'], 'RAIN SINCE MIDNIGHT · INCHES', 'var(--acc2)', (Y) => `<path d="${line('rain', Y)}" fill="none" stroke="var(--acc2)" stroke-width="5"/><path d="${line('rain', Y, Yp)}" fill="none" stroke="var(--acc2)" stroke-width="5" opacity=".38"/>`, true);
     const xn = X(nowT);
@@ -765,13 +872,16 @@ const R = {
     const wd = (d) => new Date(d + 'T12:00').toLocaleDateString('en-US', { weekday: 'short' });
     const tripLine = (p) => {
       const t = p.trip, today = new Date().toLocaleDateString('en-CA'), first = t.from > today ? t.from : today;
-      const span = t.from === t.to ? wd(t.from) : `${wd(t.from)}–${wd(t.to)}`, d = (p.days || []).find((x) => x.date === first);
-      return `<span class="acc">${t.from <= today ? 'Now' : span}</span> · ` + (d ? `${esc(d.sky || '')} · ${dash(d.hi, '°')}/${dash(d.lo, '°')}${d.pop ? ' · ' + d.pop + '%' : ''}` : 'past the forecast');
+      // a weekday is enough inside a week; after that it needs the date
+      const soon = t.to <= new Date(Date.now() + 6 * 86400000).toLocaleDateString('en-CA'), md = (x) => new Date(x + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const span = soon ? (t.from === t.to ? wd(t.from) : `${wd(t.from)}–${wd(t.to)}`) : t.from === t.to ? md(t.from) : `${md(t.from)}–${t.from.slice(0, 7) === t.to.slice(0, 7) ? +t.to.slice(8) : md(t.to)}`, d = (p.days || []).find((x) => x.date === first);
+      return `<span class="acc">${t.from <= today ? 'Today' : span}</span> · ` + (d ? `forecast ${dash(d.hi, '°')}/${dash(d.lo, '°')}${d.pop ? ' · ' + d.pop + '%' : ''}` : t.usual ? `no forecast yet, usually ${dash(t.usual.hi, '°')}/${dash(t.usual.lo, '°')}` : 'no forecast yet');
     };
-    for (const p of e.slice(0, 3)) h += p.error || (!p.now && !(p.days || []).length) ? `<div class="err">${esc(p.name)}: ${/^404/.test(p.forecastError || p.error || '') ? 'check its latitude and longitude' : 'the forecast is not answering'}</div>` : `<div class="row" style="gap:${many ? 16 : 22}px"><div class="num" style="font-size:${many ? 46 : 64}px;width:${many ? 88 : 120}px">${p.now && p.now.estimated ? '<small class="mut" style="font-size:.5em">≈</small>' : ''}${dash(p.now && p.now.temp, '°')}</div><div style="min-width:0"><div style="font-size:${many ? 24 : 28}px;font-weight:600">${esc(p.name)}</div><div class="mut" style="font-size:${many ? 19 : 22}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.trip ? tripLine(p) : `${esc(p.days[0] && p.days[0].sky || '')} · High ${dash(p.days[0] && p.days[0].hi, '°')} Low ${dash(p.days[0] && p.days[0].lo, '°')}`}</div></div></div>`;
+    for (const p of e.slice(0, 3)) h += p.error || (!p.now && !(p.days || []).length) ? `<div class="err">${esc(p.name)}: ${/^404/.test(p.forecastError || p.error || '') ? 'check its latitude and longitude' : 'the forecast is not answering'}</div>` : `<div class="row" style="gap:${many ? 16 : 22}px"><div class="num" style="flex:none;white-space:nowrap;line-height:.86;font-size:${many ? 46 : 64}px;width:${many ? 88 : 120}px">${dash(p.now && p.now.temp, '°')}${p.now && p.now.mark ? '<small class="mut" style="font-size:.55em;vertical-align:.3em">*</small>' : ''}<div class="lab" style="font-size:14px;line-height:13px;letter-spacing:1px">Now</div></div><div style="min-width:0"><div style="font-size:${many ? 24 : 28}px;font-weight:600">${esc(p.name)}</div><div class="mut" style="font-size:${many ? 19 : 22}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.trip ? tripLine(p) : `${esc(p.days[0] && p.days[0].sky || '')} · High ${dash(p.days[0] && p.days[0].hi, '°')} Low ${dash(p.days[0] && p.days[0].lo, '°')}`}${p.now && p.now.mark ? ` · *${esc(p.now.mark)}` : ''}</div></div></div>`;
     if (hasElse && !e.length && Array.isArray(S.elsewhere)) h += '<div class="mut" style="font-size:22px">No trips on the calendar</div>';
     if (hasSports) h += `${hasElse ? '<div style="height:1px;background:var(--line)"></div>' : ''}<div class="lab">${esc(S.sports && S.sports.team || 'Sports')} · coming up</div>`;
     if (hasSports && !mine.length) h += failed(S.sports, 'schedule') || '<div class="err">Nothing scheduled</div>';
+    if (e.length > 2) mine.splice(1); // three places leave room for one game
     mine.forEach((g, i) => { h += i === 0 ? `<div class="row" style="gap:14px;align-items:flex-start"><span class="acc" style="padding-top:6px">${sportIcon(g.sport, 34)}</span><div class="grow"><div class="num" style="font-size:40px">${gameLine(g)}</div><div class="${g.live ? 'acc' : 'mut'}" style="font-size:23px">${g.live ? esc(`${g.live.us}–${g.live.them} · ${g.live.detail}`) : esc(g.sport) + ' · ' + (g.over ? (g.result ? 'Final · ' + esc(outcome(g)) : 'Played today' + (g.allDay ? '' : ' ' + time(g.when)) + ' · no score yet') : gameWhen(g) + (g.home ? ' · home' : ''))}</div></div></div>` : `<div class="row between" style="font-size:23px"><span class="row" style="gap:10px"><span class="mut">${sportIcon(g.sport, 24)}</span>${gameLine(g)}</span><span class="${g.over && g.result ? '' : 'mut'}" style="white-space:nowrap">${g.over ? esc(outcome(g)) : gameWhen(g)}</span></div>`; });
     $('t-else').innerHTML = h;
   },
@@ -818,10 +928,22 @@ function show() {
   setTimeout(() => flowStart(), 50); // the tides map's drifting water runs only while it is on screen
   document.querySelectorAll('.screen').forEach((el) => el.classList.remove('on'));
   $(alerting ? 's-alert' : 's-' + SCREENS[current][0]).classList.add('on');
-  $('nav').innerHTML = (chanId() === 'main' ? '' : `<span class="chan">${CHANS[chan].name}</span>`) + SCREENS.map((s, i) => `<span data-i="${i}" class="${!alerting && i === current ? 'on' : ''}">${s[1]}</span>`).join('');
+  drawNav(alerting);
 }
 // How long a screen stays: its own time if one is set, otherwise the default (twice the default for Home).
 const screenMs = (id) => 1000 * ((CFG.screenSeconds || {})[id] || CFG.rotateSeconds * (id === 'home' || id === 'wradar' ? 2 : 1));
+// Top right: the categories, and under them the pages of the one that is on. The board goes through a category's pages, then on to the next.
+const groupOf = (s) => (CHANS[chan].groups || {})[s[0]] || s[1];
+const navPages = (g, on) => { const l = SCREENS.map((s, i) => [s, i]).filter(([s]) => groupOf(s) === g); return l.length < 2 ? '' : l.map(([s, i]) => `<span data-i="${i}" class="${i === on ? 'on' : ''}">${esc(s[1])}</span>`).join(''); };
+function drawNav(alerting) {
+  const names = [...new Set(SCREENS.map(groupOf))], g = groupOf(SCREENS[current]);
+  $('nav').innerHTML = `<div class="cats">${chanId() === 'main' ? '' : `<span class="chan">${CHANS[chan].name}</span>`}${names.map((n) => `<span data-i="${SCREENS.findIndex((s) => groupOf(s) === n)}" class="${!alerting && n === g ? 'on' : ''}">${esc(n)}</span>`).join('')}</div><div class="pages">${navPages(g, alerting ? -1 : current)}</div>`;
+}
+// how much of the lower line the widest category needs, so the clocks can keep one size whichever is on
+function navRoom() {
+  const m = document.createElement('div'); m.className = 'pages'; m.style.cssText = 'position:absolute;visibility:hidden;right:0;top:0'; $('nav').appendChild(m); let w = 0;
+  for (const g of new Set(SCREENS.map(groupOf))) { m.innerHTML = navPages(g, -1); w = Math.max(w, m.offsetWidth); } m.remove(); return w;
+}
 function go(n) { current = (n + SCREENS.length) % SCREENS.length; flipTotal = remaining = screenMs(SCREENS[current][0]); bumped = false; glassMode = ''; show(); drawGlass(); }
 // The hourglass bar in the bottom right: full when a screen arrives, empty when it is about to leave.
 // During a plane alert the bar counts down the alert itself, in its own colour; afterwards it goes back to the screen's time.
@@ -829,19 +951,22 @@ let glassMode = '';
 function drawGlass() {
   const el = $('glass'), bar = el.firstElementChild, alerting = Date.now() < alertUntil;
   const mode = alerting ? 'alert' : paused ? 'held' : 'run';
-  const frac = alerting ? (alertUntil - Date.now()) / ALERT_MS : remaining / flipTotal;
+  const frac = alerting ? (alertUntil - Date.now()) / alertLen : remaining / flipTotal;
   if (mode !== glassMode) { bar.style.transition = 'none'; bar.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; void bar.offsetWidth; bar.style.transition = ''; glassMode = mode; }
   else bar.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%';
   el.className = mode; $('held').hidden = mode !== 'held';
 }
 // Run fn just after each whole second, so the clock's seconds never skip or stall.
+const countdown = (ms) => { const s = Math.max(0, Math.floor(Math.abs(ms) / 1000)), d = Math.floor(s / 86400), p = (n) => String(n).padStart(2, '0'); return (ms < 0 ? 'T+' : 'T−') + (d ? `${d}d ` : '') + `${d ? p(Math.floor(s / 3600) % 24) : Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
+function launchClock() { const el = $('sp-clock'); if (el && !el.dataset.hold && /^T/.test(el.textContent)) el.textContent = countdown(+el.dataset.t - Date.now()); }
 function onTheSecond(fn) { setTimeout(() => { fn(); onTheSecond(fn); }, 1010 - (Date.now() % 1000)); }
-// The world clock is as big as the date; it only gets smaller when it would run into the page names on the right.
+// The world clock shares its line with the current category's pages; it only gets smaller when it would run into them.
 let fitKey = ''; if (document.fonts) document.fonts.ready.then(() => { fitKey = ''; });
 function fitWorld() {
-  const w = $('world'), nav = document.querySelector('header nav'), k = w.textContent.length + '|' + (nav ? nav.textContent : ''); if (k === fitKey) return; fitKey = k;
+  const w = $('world'), box = document.querySelector('header'), k = w.textContent.length + '|' + (CHANS[chan] ? chanId() + SCREENS.length : ''); if (k === fitKey) return; fitKey = k;
+  const room = CHANS[chan] ? navRoom() : 0, edge = box.clientWidth - (room ? room + 30 : 0);
   let px = 26; w.style.fontSize = '';
-  while (nav && px > 18 && w.scrollWidth && w.getBoundingClientRect().left + w.scrollWidth > nav.getBoundingClientRect().left - 20 && nav.getBoundingClientRect().width) w.style.fontSize = --px + 'px';
+  while (px > 15 && w.scrollWidth && w.offsetLeft + w.scrollWidth > edge) w.style.fontSize = --px + 'px';
 }
 function tick() {
   const now = new Date();
@@ -900,7 +1025,7 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
   SCREENS = ALL_SCREENS.filter((x) => CFG.screens.includes(x[0])).map((x) => (x[0] === 'sports' ? [x[0], CFG.sports.short] : x[0] === 'lake' ? [x[0], 'Water'] : x));
   SCREENS_MAIN = SCREENS; buildChannels();
   // the METARs map's base: satellite (dark), or a light chart-style or sectional map
-  if (CFG.metarMap !== 'satellite') { const m = $('m-cats'); m.classList.add('light', 'm-' + CFG.metarMap); m.querySelector('img.dim').src = 'img/base-us-' + CFG.metarMap; m.insertAdjacentHTML('beforeend', '<div class="credit">Map: Esri, US National Park Service</div>'); }
+  if (CFG.metarMap !== 'satellite') { for (const id of ['m-cats', 'm-delays']) { const m = $(id); m.classList.add('light', 'm-' + CFG.metarMap); m.querySelector('img.dim').src = 'img/base-us-' + CFG.metarMap; m.insertAdjacentHTML('beforeend', '<div class="credit">Map: Esri, US National Park Service</div>'); } }
   document.documentElement.style.setProperty('--team', CFG.sports.color);
   const rgb = (h) => { const m = h.replace('#', '').match(/^(..)(..)(..)$/); return m ? m.slice(1).map((x) => parseInt(x, 16)).join(',') : '47,74,109'; };
   document.documentElement.style.setProperty('--team-rgb', rgb(CFG.sports.color));
@@ -912,7 +1037,7 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
   if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<a id="gear" href="settings.html" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg> Settings</a>');
   flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); onTheSecond(tick);
   startChannels();
-  every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); every('climate', 43200); every('lake', 900); every('lakeyear', 21600); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
+  every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 21600); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
   R.radar(); setInterval(R.radar, 300000);
   setInterval(() => render('sports'), 30000); // keeps the next-game countdown current
   every('planes', CFG.adsb.configured ? (CFG.adsb.poll || 2) : 3600);

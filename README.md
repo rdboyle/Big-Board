@@ -17,6 +17,8 @@ It is built to be read from across a room, and it needs nothing on the TV except
 - **Home:** current conditions with how today compares with every year on record, the 7-day forecast, planes overhead, moon and tide (or sunrise and sunset), weather somewhere else you care about, your team's next games, and a lake gauge or local radar.
 - **Planes:** a live map of aircraft around you with altitude, speed and climb or descent. A plane entering your alert ring takes over the screen for 20 seconds with an optional chime.
 - **METARs:** flight category (VFR, MVFR, IFR, LIFR) at about 2,400 US airports, plus your airport's full report decoded.
+- **Delays:** FAA delays and ground stops at the big airports, with the reason and whether it is getting better or worse.
+- **Space:** a countdown to the next launch from your chosen sites, what follows it, and when the space station passes over your home.
 - **Radar:** the national mosaic, with automatic fallback between three sources.
 - **Tides:** NOAA stations you choose on a map that frames itself, with live gauges against predictions (the difference is wind and pressure).
 - **Lake:** a lake or river gauge against your rain, with where the level sits over 30 days, 6 months and a year.
@@ -25,7 +27,7 @@ It is built to be read from across a room, and it needs nothing on the TV except
 
 It also has a **Weather** channel (regional radar loop, hour by hour, watches and warnings, the year so far) and a **Sports** channel (your teams at a glance, full stats for the latest game, league scoreboards). Press up or down on a TV remote or a keyboard for the menu, and left or right to change pages.
 
-Screens without the settings they need simply don't appear, so a fresh install with no settings at all still gives you Home, Planes, METARs and Radar for wherever your Home Assistant is.
+Screens without the settings they need simply don't appear, so a fresh install with no settings at all still gives you Home, Planes, METARs, Delays, Space and Radar for wherever your Home Assistant is.
 
 ## Install
 
@@ -52,6 +54,11 @@ All free, and nothing needs an account except your own WeatherLink station.
 |---|---|
 | Forecast and current conditions | National Weather Service, api.weather.gov |
 | Airport reports (METARs) | aviationweather.gov |
+| Airport delays | FAA (nasstatus.faa.gov) |
+| Launches | Launch Library 2, by The Space Devs |
+| Satellite orbits | CelesTrak, worked out with satellite.js (MIT) |
+| Stations near other places | NOAA MADIS |
+| Aircraft types | tar1090-db |
 | Radar | Iowa State Mesonet, NOAA nowCOAST, NOAA/NCEP MRMS (tried in that order) |
 | Satellite base maps | NASA GIBS |
 | Tides | NOAA CO-OPS (tidesandcurrents.noaa.gov) |

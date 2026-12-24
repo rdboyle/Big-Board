@@ -18,7 +18,7 @@ const CFG = {};
 const merge = (base, over) => { for (const [k, v] of Object.entries(over)) { if (v === undefined) continue; if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object' && !Array.isArray(base[k])) merge(base[k], v); else base[k] = v; } return base; };
 // Home Assistant add-on options, named the way they appear on the Configuration tab. Blank means "not set".
 // Screen names as they appear in settings, and the page's own ids for them.
-const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', sports: 'sports' };
+const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', delays: 'delays', space: 'space', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', sports: 'sports' };
 function fromOptions(o) {
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined), num = (v) => (typeof v === 'number' && isFinite(v) ? v : undefined);
   const list = (v, f) => { const r = (Array.isArray(v) ? v : []).map(f).filter(Boolean); return r.length ? r : undefined; };
@@ -283,6 +283,33 @@ async function davis(stationId) {
   });
 }
 
+// Every kind of station near a place, from NOAA's MADIS: backyard stations, forest and road stations, and airports.
+// Gives the nearest one with a fresh reading at about the same height as the place, or null.
+const NEAR_MILES = 10; // a station this close needs no mention on the board
+async function nearbyStation(lat, lon, elev) {
+  const list = await cached(`madis:${lat},${lon}`, 900, async () => {
+    const dy = 0.32, dx = dy / Math.cos(lat * Math.PI / 180), q = new URLSearchParams({ rdr: '', time: 0, minbck: -75, minfwd: 0, recwin: 4, dfltrsel: 1, state: '', latll: (lat - dy).toFixed(3), lonll: (lon - dx).toFixed(3), latur: (lat + dy).toFixed(3), lonur: (lon + dx).toFixed(3), stanam: '', stasel: 0, pvdrsel: 0, varsel: 1, nvars: 'T', qctype: 0, qcsel: 1, xml: 1, csvmiss: 0 });
+    const r = await fetch('https://madis-data.ncep.noaa.gov/madisPublic1/cgi-bin/madisXmlPublicDir?' + q, { headers: UA, signal: AbortSignal.timeout(45000) }); if (!r.ok) throw new Error('MADIS said ' + r.status);
+    const best = new Map();
+    for (const m of (await r.text()).matchAll(/<record ([^>]+)\/>/g)) {
+      const a = Object.fromEntries([...m[1].matchAll(/(\w+)="([^"]*)"/g)].map((x) => [x[1], x[2]])), t = Date.parse(a.ObTime + 'Z'), f = (+a.data_value - 273.15) * 1.8 + 32;
+      if (a.var !== 'V-T' || !isFinite(f) || f < -80 || f > 135 || /[XQB]/.test(a.QCD || '') || !isFinite(t)) continue; // X, Q and B are readings NOAA's own checks turned down
+      const old = best.get(a.shef_id); if (!old || t > old.t) best.set(a.shef_id, { id: a.shef_id.trim(), t, temp: f, elev: +a.elev, miles: milesAndBearing(lat, lon, +a.lat, +a.lon).miles });
+    }
+    return [...best.values()].sort((a, b) => a.miles - b.miles);
+  });
+  const ok = list.filter((s) => Date.now() - s.t < 90 * 60000 && (elev == null || Math.abs(s.elev - elev) < 250)); if (!ok.length) return null;
+  // one sensor in the sun or a broken one shouldn't win: it has to be within 9 degrees of the middle of its neighbors
+  const mid = ok.slice(0, 7).map((s) => s.temp).sort((a, b) => a - b)[Math.floor((Math.min(7, ok.length) - 1) / 2)];
+  return ok.find((s) => ok.length < 3 || Math.abs(s.temp - mid) <= 9) || null;
+}
+// An airport's weather codes in words: "-RA BR" is light rain and mist; the first, main one is enough here.
+function wxWords(c) {
+  const w = String(c || '').trim().split(/\s+/)[0]; if (!w) return null;
+  const P = { DZ: 'drizzle', RA: 'rain', SN: 'snow', SG: 'snow grains', PL: 'sleet', GR: 'hail', GS: 'small hail', UP: 'precipitation', BR: 'mist', FG: 'fog', FU: 'smoke', HZ: 'haze', DU: 'dust', SA: 'sand', SQ: 'squalls', FC: 'funnel cloud' }, b = w.replace(/^[-+]|^VC/, ''), k = b.replace(/^(TS|SH|FZ|BL|DR|MI|BC|PR)/, '').match(/^[A-Z]{2}/), n = k && P[k[0]];
+  const s = /^TS/.test(b) ? 'thunderstorm' : n ? (/^SH/.test(b) ? n + ' showers' : /^FZ/.test(b) ? 'freezing ' + n : /^BL/.test(b) ? 'blowing ' + n : n) : null; if (!s) return null;
+  const t = (w[0] === '-' ? 'light ' : w[0] === '+' ? 'heavy ' : '') + s + (/^VC/.test(w) ? ' nearby' : ''); return t[0].toUpperCase() + t.slice(1);
+}
 // Weather now and the 7 day forecast, from the National Weather Service.
 async function weather(place) {
   const p = place || CFG.home;
@@ -332,7 +359,7 @@ async function weather(place) {
           const m = (await metars()).home;
           if (m && m.tempC != null) {
             const RH = m.dewC == null ? null : Math.round(100 * Math.exp((17.625 * m.dewC) / (243.04 + m.dewC)) / Math.exp((17.625 * m.tempC) / (243.04 + m.tempC)));
-            const sky = m.wx || (m.layers.length ? ({ FEW: 'Mostly clear', SCT: 'Partly cloudy', BKN: 'Mostly cloudy', OVC: 'Cloudy' }[m.layers[m.layers.length - 1].cover] || null) : 'Clear');
+            const sky = wxWords(m.wx) || (m.layers.length ? ({ FEW: 'Mostly clear', SCT: 'Partly cloudy', BKN: 'Mostly cloudy', OVC: 'Cloudy' }[m.layers[m.layers.length - 1].cover] || null) : 'Clear');
             now = { station: st, time: m.time, sky: (now && now.sky) || sky, temp: cToF(m.tempC), dew: cToF(m.dewC), feels: cToF(m.tempC), humidity: RH,
               windMph: m.wind == null ? null : Math.round(m.wind * 1.15078), gustMph: m.gust ? Math.round(m.gust * 1.15078) : null, windDir: m.dir === 'VRB' ? null : +m.dir, pressureIn: m.alt, from: 'metar' };
           }
@@ -349,6 +376,15 @@ async function weather(place) {
         if (cur && (!now || now.error || now.temp == null)) now = { ...(now && !now.error ? now : {}), temp: cur.temperature, sky: (now && now.sky) || cur.shortForecast, estimated: true, note: 'station report blank; hourly forecast' };
         else if (cur && here != null && stElev != null && Math.abs(here - stElev) > 300) now = { ...now, temp: cur.temperature, feels: cur.temperature, dew: null, humidity: null, sky: cur.shortForecast, estimated: true, note: `${Math.round(here * 3.281).toLocaleString()} ft forecast; ${now.station} is at ${Math.round(stElev * 3.281).toLocaleString()} ft` };
       } catch (e) { /* keep the station reading */ }
+    }
+    // Away from home, the nearest station of any kind beats a distant airport or a forecast.
+    if (p !== CFG.home && !p.station && !p.weatherlinkStation) {
+      try {
+        let here = null; if (ptHourly) { const hr = await cached(`hr:${p.lat},${p.lon}`, 1800, () => getJson(ptHourly)); here = hr.properties.elevation && hr.properties.elevation.value; }
+        const s = await nearbyStation(p.lat, p.lon, here);
+        if (s) now = { ...(now && !now.error ? now : {}), station: s.id, time: new Date(s.t).toISOString(), temp: Math.round(s.temp), feels: Math.round(s.temp), dew: null, humidity: null, miles: Math.round(s.miles), estimated: false, note: null, from: 'madis' };
+      } catch (e) { /* keep what we had */ }
+      if (now && !now.error) now.mark = now.estimated ? 'forecast, no station near' : now.miles > NEAR_MILES ? `station ${now.miles} mi away` : null;
     }
     // If a Davis station is set up for this place, its readings replace the airport's. The sky
     // description still comes from the airport, since a home station does not report one.
@@ -505,7 +541,7 @@ async function flow() {
 
 // ---------- trips from calendars ----------
 // Calendars are Home Assistant calendar entities (calendar.xxx, read through the Supervisor) or private iCal links (https://…ics).
-// Events in the next ten days with a location more than 50 miles from home become trips on the Elsewhere tile, with that place's
+// Events in the next 30 days with a location more than 50 miles from home become trips on the Elsewhere tile, with that place's
 // forecast for the days of the trip. Only the place and the dates are shown, never the event's title.
 function icsEvents(text) {
   const lines = text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/), out = [];
@@ -585,12 +621,14 @@ async function trips() {
   if (!(CFG.calendars || []).length) return [];
   return cached('trips', 1800, async () => {
     const from = new Date(); from.setHours(0, 0, 0, 0);
-    const to = new Date(from.getTime() + 10 * 86400000), found = [];
-    for (const e of await calendarEvents(from, to)) {
+    const to = new Date(from.getTime() + 30 * 86400000), found = [];
+    const nextDay = (d, n) => new Date(Date.parse(d + 'T12:00') + n * 86400000).toLocaleDateString('en-CA');
+    for (const e of (await calendarEvents(from, to)).sort((a, b) => (dayOf(a.start) < dayOf(b.start) ? -1 : 1))) {
       const g = await geocode(e.location); if (!g) continue;
       if (milesAndBearing(CFG.home.lat, CFG.home.lon, g.lat, g.lon).miles < 50) continue;
       const d0 = dayOf(e.start), d1 = e.end ? (e.end.allDay ? new Date(Date.parse(e.end.date + 'T12:00') - 86400000).toLocaleDateString('en-CA') : dayOf(e.end)) : d0;
-      const near = found.find((x) => milesAndBearing(x.lat, x.lon, g.lat, g.lon).miles < 25);
+      // several events in one place are one trip only when their dates touch; a second visit later in the month is its own trip
+      const near = found.find((x) => milesAndBearing(x.lat, x.lon, g.lat, g.lon).miles < 25 && d0 <= nextDay(x.to, 2) && d1 >= nextDay(x.from, -2));
       if (near) { if (d0 < near.from) near.from = d0; if (d1 > near.to) near.to = d1; }
       else found.push({ ...g, from: d0, to: d1 < d0 ? d0 : d1 });
     }
@@ -771,6 +809,16 @@ async function scores(lg) {
   });
 }
 
+// The normal high and low for a place on a date, from the nearest climate station that has them (NOAA's 30-year normals).
+async function usualFor(lat, lon, date) {
+  return cached(`usual:${lat.toFixed(2)},${lon.toFixed(2)},${date}`, 7 * 86400, async () => {
+    const b = 0.4, past = (+date.slice(0, 4) - 1) + (date.slice(5) === '02-29' ? '-02-28' : date.slice(4));
+    const r = await fetch('https://data.rcc-acis.org/MultiStnData', { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json' }, body: JSON.stringify({ bbox: `${lon - b},${lat - b},${lon + b},${lat + b}`, date: past, meta: ['ll'], elems: [{ name: 'maxt', normal: '1' }, { name: 'mint', normal: '1' }] }), signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error('climate service said ' + r.status);
+    const ok = ((await r.json()).data || []).map((x) => ({ d: milesAndBearing(lat, lon, x.meta.ll[1], x.meta.ll[0]).miles, hi: parseFloat(x.data[0]), lo: parseFloat(x.data[1]) })).filter((x) => isFinite(x.hi) && isFinite(x.lo)).sort((x, y) => x.d - y.d);
+    return ok.length ? { hi: ok[0].hi, lo: ok[0].lo } : null;
+  });
+}
 async function elsewhere() {
   const fixed = CFG.elsewhere || [];
   let tr = []; try { tr = await trips(); } catch (e) { /* the fixed places still show */ }
@@ -782,10 +830,16 @@ async function elsewhere() {
     if (same) same.trip = same.trip || { from: t.from, to: t.to };
     else places.push({ name: t.name, lat: t.lat, lon: t.lon, trip: { from: t.from, to: t.to } });
   }
-  // trips come first, soonest first, so they are not the ones cut when the tile fills
-  places.sort((a, b) => (a.trip ? 0 : 1) - (b.trip ? 0 : 1) || (a.trip && b.trip ? (a.trip.from < b.trip.from ? -1 : 1) : 0));
+  // the next trip comes first, then your own places, then trips further off, since the tile only has room for three
+  const next = places.filter((p) => p.trip).sort((a, b) => (a.trip.from < b.trip.from ? -1 : 1)), mine = (p) => fixed.some((f) => f.name === p.name && f.lat === p.lat);
+  const order = (p) => (p === next[0] ? 0 : mine(p) ? 1 : 2);
+  places.sort((a, b) => order(a) - order(b) || (a.trip && b.trip ? (a.trip.from < b.trip.from ? -1 : 1) : 0));
   return Promise.all(places.map(async (p) => {
-    try { const w = await weather(p); return { ...w, name: p.name, trip: p.trip || null }; } catch (e) { return { name: p.name, trip: p.trip || null, error: String(e.message || e) }; }
+    try {
+      const w = await weather(p), last = w.days && w.days.length ? w.days[w.days.length - 1].date : '';
+      if (p.trip && p.trip.from > last) p.trip.usual = await usualFor(p.lat, p.lon, p.trip.from).catch(() => null); // too far off to forecast
+      return { ...w, name: p.name, trip: p.trip || null };
+    } catch (e) { return { name: p.name, trip: p.trip || null, error: String(e.message || e) }; }
   }));
 }
 
@@ -1050,8 +1104,9 @@ async function sports() {
 
 // Planes straight from your own receiver. Fresh every 2 seconds.
 // Plane sources, tried in order until one answers: your own receiver (adsb.url) if set, then the public networks.
+const planesMiles = () => Math.max(CFG.adsb.mapMiles || 16, CFG.adsb.planesMiles || 75); // from the middle of the Planes page's map to its top
 function planeSources() {
-  const nm = Math.min(250, Math.ceil((CFG.adsb.mapMiles || 16) * 1.8)); // nautical miles, enough to reach the corners of the wide Planes map
+  const nm = Math.min(250, Math.max(Math.ceil(watchCfg().miles / 1.15078) + 2, Math.ceil(planesMiles() * 1.45))); // nautical miles, enough to reach the corners of the wide Planes map
   const nets = [].concat(CFG.adsb.networks || CFG.adsb.network || []).filter(Boolean);
   return (CFG.adsb.url ? [{ name: 'receiver', url: CFG.adsb.url, own: true }] : []).concat(nets.map((u) => ({
     name: new URL(u).hostname.replace(/^(api|opendata)\./, ''), own: false,
@@ -1059,6 +1114,55 @@ function planeSources() {
   })));
 }
 let planeErrLogged = 0;
+// ---------- planes worth calling out ----------
+// The plane networks mark military and unusual aircraft; heavy jets and helicopters come from the plane's own broadcast.
+// The list is yours: a tail number (N628TS), the start of a callsign (NASA, RCH) or an aircraft type (B52).
+const watchCfg = () => ({ emergency: true, military: true, rare: true, jets: true, heavy: true, helicopter: false, miles: 25, seconds: 20, list: [], ...(CFG.watch || {}) });
+const HEAVY = /^(A124|A225|A3[0345]\w|A38\w|B74\w|B76\w|B77\w|B78\w|BLCF|C5M?|C17|DC10|K35\w|KC\w+|MD11|E3\w\w|B52|B1|B2)$/;
+const TYPE_NAME = { A124: 'Antonov An-124', A332: 'Airbus A330', A333: 'Airbus A330', A339: 'Airbus A330neo', A359: 'Airbus A350', A35K: 'Airbus A350-1000', A388: 'Airbus A380', B744: 'Boeing 747-400', B748: 'Boeing 747-8', B752: 'Boeing 757', B753: 'Boeing 757-300', B762: 'Boeing 767', B763: 'Boeing 767-300', B764: 'Boeing 767-400', B772: 'Boeing 777-200', B77L: 'Boeing 777 freighter', B77W: 'Boeing 777-300', B788: 'Boeing 787-8', B789: 'Boeing 787-9', B78X: 'Boeing 787-10', BLCF: 'Boeing Dreamlifter', MD11: 'McDonnell Douglas MD-11', DC10: 'DC-10',
+  C5M: 'C-5 Galaxy', C17: 'C-17 Globemaster', C130: 'C-130 Hercules', C30J: 'C-130J Super Hercules', K35R: 'KC-135 Stratotanker', KC46: 'KC-46 Pegasus', B52: 'B-52 Stratofortress', B1: 'B-1 Lancer', B2: 'B-2 Spirit', E3TF: 'E-3 Sentry', E3CF: 'E-3 Sentry', E6: 'E-6 Mercury', P3: 'P-3 Orion', P8: 'P-8 Poseidon', U2: 'U-2', F15: 'F-15 Eagle', F16: 'F-16 Fighting Falcon', F18S: 'F/A-18 Super Hornet', F18H: 'F/A-18 Hornet', F22: 'F-22 Raptor', F35: 'F-35 Lightning II', A10: 'A-10 Thunderbolt II', T38: 'T-38 Talon', TEX2: 'T-6 Texan II', HAWK: 'T-45 Goshawk', V22: 'V-22 Osprey', H60: 'Black Hawk or Seahawk', H47: 'CH-47 Chinook', H64: 'AH-64 Apache', H53S: 'CH-53 Super Stallion', EC45: 'UH-72 Lakota or EC145', AS65: 'MH-65 Dolphin', BE20: 'King Air 200', BE30: 'King Air 300', WB57: 'NASA WB-57', GLF4: 'Gulfstream IV', GLF5: 'Gulfstream V' };
+// Few of these still fly, or only one or two were ever made. The networks' own "interesting" mark covers only a few dozen planes, so this adds to it.
+const RARE = new Set('A124 A225 A3ST A337 BLCF B74S B29 B17 B24 B25 B26 P51 P82 P47 P40 P38 P39 P63 CORS HCAT WCAT ZERO TBM SBD SPIT HURI CONI L101 DC2 DC3 DC4 DC6 DC7 C46 C97 L10 L18 L188 LANC MOSQ ME09 ME62 F86 SSAB F104 F4 T33 MG15 MG17 MG19 MG21 MG23 MG25 MG29 METR VAMP HUNT CAT U2 WB57 B52 B1 B2 E6 SGUP B720 B721 PRTS WHKN WHK2 SLCH'.split(' '));
+// The bigger business jets and the newest long-haul airliners.
+const JETS = new Set('ASTR G150 G159 G250 G280 GALX GLF2 GLF3 GLF4 GLF5 GLF6 GA3C GA4C GA5C GA6C GA7C GA8C GL5T GLEX GL7T CL60 F2TH F900 FA6X FA7X FA8X E35L A359 A35K A388 B788 B789 B78X'.split(' '));
+const TYPE_LISTS = { rare: RARE, jets: JETS };
+// Every aircraft type and its code, from the open tar1090 database, for the search in settings and the names on alerts.
+let PLANE_TYPES = null;
+// The list as edited on the settings page. Only the changes are saved, so later additions to the built-in list still arrive.
+const listTypes = (W, k) => [...TYPE_LISTS[k]].filter((x) => !(W[k + 'Drop'] || []).includes(x)).concat((W[k + 'Add'] || []).filter((x) => !TYPE_LISTS[k].has(x)));
+const onList = (W, k, t) => !(W[k + 'Drop'] || []).includes(t) && (TYPE_LISTS[k].has(t) || (W[k + 'Add'] || []).includes(t));
+const NICK = { A10: 'warthog', H60: 'blackhawk seahawk jayhawk pave hawk', B52: 'buff', B1: 'bone', B2: 'stealth bomber', F16: 'viper', C130: 'herc', C30J: 'herc', V22: 'tiltrotor', B748: 'jumbo jet', B744: 'jumbo jet', A388: 'superjumbo', DC3: 'c-47 skytrain gooney bird', U2: 'dragon lady spy plane', T38: 'thunderbirds', F18S: 'blue angels', C172: 'cessna skyhawk', EC45: 'lakota', AS65: 'coast guard dolphin', H47: 'chinook' };
+const prettyType = (s) => String(s).replace(/&amp[;,]?/g, '&').replace(/LOCKHED/, 'LOCKHEED').replace(/^GULFSTREAM AEROSPACE /, '').replace(/^MCDONNELL/, 'McDonnell').replace(/^DE HAV/, 'De HAV').replace(/[A-Z]{4,}/g, (w) => w[0] + w.slice(1).toLowerCase()).trim();
+async function planeTypes() {
+  if (PLANE_TYPES) return PLANE_TYPES;
+  const file = path.join(DATA, 'plane-types.json'); let old = null; try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first run */ }
+  if (!old || Date.now() - old.t > 60 * 86400000) {
+    try {
+      const { buf } = await getBuf('https://raw.githubusercontent.com/wiedehopf/tar1090-db/master/db/icao_aircraft_types2.js'), j = JSON.parse(zlib.gunzipSync(buf).toString('utf8')), list = {};
+      for (const [k, v] of Object.entries(j)) if (/^[A-Z0-9]{2,4}$/.test(k) && v && v[0]) list[k] = prettyType(v[0]);
+      if (Object.keys(list).length < 500) throw new Error('the aircraft type list changed'); old = { t: Date.now(), list };
+      try { fs.writeFileSync(file, JSON.stringify(old)); } catch (e) { /* optional */ }
+    } catch (e) { if (!old) throw e; }
+  }
+  return (PLANE_TYPES = old.list);
+}
+const typeName = (t) => TYPE_NAME[t] || (PLANE_TYPES && PLANE_TYPES[t]) || null;
+// "b52", "B-52", "warthog" and "boeing 747" all find what you'd expect: each word must start a word of the name, or the code
+async function findTypes(q) {
+  const list = await planeTypes(), flat = (x) => x.toLowerCase().replace(/(?<=\b[a-z]{1,3})-(?=\d)/g, ''), words = flat(q).split(/\s+/).filter(Boolean);
+  return Object.entries(list).map(([code, name]) => { const c = code.toLowerCase(), hay = ' ' + flat([name, TYPE_NAME[code] || '', NICK[code] || ''].join(' ')); if (!words.every((w) => c.startsWith(w) || hay.includes(' ' + w) || hay.includes('-' + w))) return null; return { code, name: TYPE_NAME[code] || name, s: (words.some((w) => w === c) ? 50 : 0) + (TYPE_NAME[code] ? 20 : 0) + (NICK[code] || RARE.has(code) || JETS.has(code) ? 12 : 0) + (words.every((w) => (hay + ' ').includes(' ' + w + ' ')) ? 15 : 0) }; }).filter(Boolean).sort((a, b) => b.s - a.s || a.name.localeCompare(b.name, 'en', { numeric: true })).slice(0, 30).map(({ code, name }) => ({ code, name }));
+}
+function watchOf(a, W) {
+  const sq = String(a.squawk || ''), hex = parseInt(String(a.hex || '').replace('~', ''), 16), t = String(a.t || '').toUpperCase(), fl = String(a.flight || '').trim().toUpperCase(), reg = String(a.r || '').toUpperCase().replace(/-/g, '');
+  if (W.emergency && /^7[567]00$/.test(sq)) return { kind: 'emergency', word: { 7500: 'Hijack code', 7600: 'Radio failure', 7700: 'Emergency' }[sq] };
+  if (W.list.some((q) => { const k = String(q).toUpperCase().replace(/-/g, ''); return k && (k === reg || k === t || fl.startsWith(k)); })) return { kind: 'list', word: 'On your list' };
+  if (W.military && ((a.dbFlags & 1) || (hex >= 0xadf7c8 && hex <= 0xafffff))) return { kind: 'military', word: 'Military' };
+  if (W.rare && (onList(W, 'rare', t) || ((a.dbFlags & 2) && !(W.rareDrop || []).includes(t)))) return { kind: 'rare', word: 'Rare aircraft' };
+  if (W.jets && onList(W, 'jets', t)) return { kind: 'jets', word: 'Favorite jet' };
+  if (W.heavy && (a.category === 'A5' || HEAVY.test(t))) return { kind: 'heavy', word: 'Heavy jet' };
+  if (W.helicopter && a.category === 'A7') return { kind: 'helicopter', word: 'Helicopter' };
+  return null;
+}
 // A source that refuses or fails is left alone until it is due again: its own reset time when it gives one
 // (adsb.lol caps each address at 500 requests a day), otherwise 1 minute, doubling on each failure up to 15.
 const planeRest = new Map();
@@ -1089,11 +1193,11 @@ async function planes() {
     for (const src of sources) {
       let j;
       try { j = await fetchPlanes(src); } catch (e) { fails.push(`${src.name}: ${e.message}`); continue; }
-      const planes = [], noPosition = [];
+      const planes = [], noPosition = [], W = watchCfg();
       for (const a of j.aircraft || j.ac || []) {
         if (a.seen != null && a.seen > 60) continue;
         if (a.alt_baro === 'ground') continue; // parked and taxiing aircraft only clutter the map
-        const base = { hex: a.hex, flight: (a.flight || '').trim() || null, alt: typeof a.alt_baro === 'number' ? a.alt_baro : (a.alt_baro === 'ground' ? 0 : null), speed: a.gs == null ? null : Math.round(a.gs), track: a.track ?? null, vrate: a.baro_rate ?? a.geom_rate ?? null, type: a.t || null, rssi: a.rssi ?? null, squawk: a.squawk || null };
+        const base = { hex: a.hex, flight: (a.flight || '').trim() || null, alt: typeof a.alt_baro === 'number' ? a.alt_baro : (a.alt_baro === 'ground' ? 0 : null), speed: a.gs == null ? null : Math.round(a.gs), track: a.track ?? null, vrate: a.baro_rate ?? a.geom_rate ?? null, type: a.t || null, rssi: a.rssi ?? null, squawk: a.squawk || null, reg: a.r || null, typeName: typeName(a.t), watch: watchOf(a, W) };
         if (typeof a.lat === 'number' && typeof a.lon === 'number') {
           const d = milesAndBearing(CFG.home.lat, CFG.home.lon, a.lat, a.lon);
           planes.push({ ...base, lat: a.lat, lon: a.lon, miles: +d.miles.toFixed(1), bearing: Math.round(d.bearing) });
@@ -1106,6 +1210,58 @@ async function planes() {
     }
     if (Date.now() - planeErrLogged > 60000) { planeErrLogged = Date.now(); console.log('Planes: no source answered: ' + fails.join('; ')); }
     return { configured: true, error: fails.join('; '), network: sources.map((x) => x.name).join(', '), ringMiles: CFG.adsb.ringMiles, planes: [], noPosition: [] };
+  });
+}
+
+// ---------- airport delays ----------
+// The FAA's own status board (nasstatus.faa.gov): ground stops, ground delay programs, arrival and departure delays,
+// closures and de-icing, plus the day's plan for what may come next. It lists only airports with something going on,
+// so the big ones below are drawn as running normally when it doesn't mention them.
+const HUBS = { ATL: [33.64, -84.43, 'Atlanta'], BOS: [42.36, -71.01, 'Boston'], BWI: [39.18, -76.67, 'Baltimore'], CLE: [41.41, -81.85, 'Cleveland'], CLT: [35.21, -80.94, 'Charlotte'], CVG: [39.05, -84.67, 'Cincinnati'], DCA: [38.85, -77.04, 'Reagan'], DEN: [39.86, -104.67, 'Denver'], DFW: [32.9, -97.04, 'Dallas'], DTW: [42.21, -83.35, 'Detroit'], EWR: [40.69, -74.17, 'Newark'], FLL: [26.07, -80.15, 'Fort Lauderdale'], IAD: [38.94, -77.46, 'Dulles'], IAH: [29.98, -95.34, 'Houston'], JFK: [40.64, -73.78, 'Kennedy'], LAS: [36.08, -115.15, 'Las Vegas'], LAX: [33.94, -118.41, 'Los Angeles'], LGA: [40.78, -73.87, 'LaGuardia'], MCO: [28.43, -81.31, 'Orlando'], MDW: [41.79, -87.75, 'Midway'], MEM: [35.04, -89.98, 'Memphis'], MIA: [25.79, -80.29, 'Miami'], MSP: [44.88, -93.22, 'Minneapolis'], MSY: [29.99, -90.26, 'New Orleans'], ORD: [41.98, -87.9, "O'Hare"], PDX: [45.59, -122.6, 'Portland'], PHL: [39.87, -75.24, 'Philadelphia'], PHX: [33.43, -112.01, 'Phoenix'], PIT: [40.49, -80.23, 'Pittsburgh'], SAN: [32.73, -117.19, 'San Diego'], SEA: [47.45, -122.31, 'Seattle'], SFO: [37.62, -122.38, 'San Francisco'], SLC: [40.79, -111.98, 'Salt Lake City'], STL: [38.75, -90.37, 'St. Louis'], TPA: [27.98, -82.53, 'Tampa'], RDU: [35.88, -78.79, 'Raleigh'], BNA: [36.12, -86.68, 'Nashville'], AUS: [30.19, -97.67, 'Austin'], DAL: [32.85, -96.85, 'Love Field'], HOU: [29.65, -95.28, 'Hobby'], OAK: [37.72, -122.22, 'Oakland'], SJC: [37.36, -121.93, 'San Jose'], SMF: [38.7, -121.59, 'Sacramento'], MCI: [39.3, -94.71, 'Kansas City'], IND: [39.72, -86.29, 'Indianapolis'], JAX: [30.49, -81.69, 'Jacksonville'], ABQ: [35.04, -106.61, 'Albuquerque'] };
+const mins = (t) => { if (typeof t === 'number') return t; const s = String(t || ''), h = +(s.match(/(\d+)\s*hour/) || [])[1] || 0, m = +(s.match(/(\d+)\s*min/) || [])[1] || 0; return h || m ? h * 60 + m : /^\d+(\.\d+)?$/.test(s) ? +s : null; };
+function delayWhy(t) {
+  t = String(t || '').trim(); if (!t) return '';
+  if (!/:/.test(t)) return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+  const W = [[/THUNDER|TSTM/i, 'thunderstorms'], [/SNOW|ICE/i, 'snow and ice'], [/LOW (CIG|CEIL|VIS)/i, 'low clouds'], [/WIND/i, 'wind'], [/WX|WEATHER/i, 'weather'], [/VOL/i, 'heavy traffic'], [/RWY|RUNWAY/i, 'runway'], [/EQUIP/i, 'equipment'], [/STAFF/i, 'staffing'], [/MIT|MINIT|STOP|TM INIT|TBFM/i, 'traffic spacing']], hit = W.filter(([r]) => r.test(t)).map((x) => x[1]);
+  const s = [...new Set(hit)].slice(0, 2).join(', '); return s ? s.charAt(0).toUpperCase() + s.slice(1) : t.split(':').pop();
+}
+const DELAYF = path.join(DATA, 'delay-history.json');
+let DHIST = null; // how long each airport's delay has been over the last few hours, to tell better from worse
+async function delays() {
+  return cached('delays', 120, async () => {
+    const [ev, plan] = await Promise.all([getJson('https://nasstatus.faa.gov/api/airport-events'), getJson('https://nasstatus.faa.gov/api/operations-plan').catch(() => null)]);
+    if (!Array.isArray(ev)) throw new Error('the FAA status page changed');
+    if (!DHIST) { try { DHIST = JSON.parse(fs.readFileSync(DELAYF, 'utf8')); } catch (e) { DHIST = {}; } }
+    const now = Date.now(), over = (e) => e && e.endTime && Date.parse(e.endTime) < now, list = [], ice = [];
+    for (const a of ev) {
+      const id = a.airportId, hub = HUBS[id], base = { id, name: hub ? hub[2] : String(a.airportLongName || id).replace(/ (International|Intl|Regional|Airport).*$/, ''), lat: hub ? hub[0] : +a.latitude, lon: hub ? hub[1] : +a.longitude };
+      if (a.deicing && !(Date.parse(a.deicing.expTime) < now)) ice.push(id);
+      const gs = !over(a.groundStop) && a.groundStop, gd = !over(a.groundDelay) && a.groundDelay, cl = !over(a.airportClosure) && a.airportClosure;
+      const ad = [a.departureDelay, a.arrivalDelay].filter(Boolean).map((x) => { const r = x.arrivalDeparture || {}, lo = mins(r.min), hi = mins(r.max), avg = lo != null && hi != null ? (lo + hi) / 2 : mins(x.averageDelay); return { way: /arr/i.test(r.type || '') || x === a.arrivalDelay ? 'Arrivals' : 'Departures', lo, hi, avg, trend: String(r.trend || x.trend || '').toLowerCase(), why: delayWhy(x.reason) }; }).sort((x, y) => (y.avg || 0) - (x.avg || 0));
+      let it = null;
+      if (cl && hub) it = { ...base, kind: 'closed', why: 'Airport closed', until: cl.endTime };
+      else if (gs) it = { ...base, kind: 'stop', why: delayWhy(gs.impactingCondition || gs.reason), until: gs.endTime || null, more: gs.probabilityOfExtension ? String(gs.probabilityOfExtension).toLowerCase() : null, avg: gd ? mins(gd.avgDelay) : null };
+      else if (gd) it = { ...base, kind: 'program', avg: mins(gd.avgDelay), max: mins(gd.maxDelay), why: delayWhy(gd.impactingCondition), from: Date.parse(gd.startTime) > now ? gd.startTime : null, until: gd.endTime };
+      else if (ad.length) it = { ...base, kind: 'delay', ...ad[0], faaTrend: ad[0].trend };
+      if (!it) continue;
+      // better or worse: the FAA says so for some; for the rest, compare with what it said up to two hours ago
+      const h = (DHIST[id] = (DHIST[id] || []).filter((q) => now - q[0] < 6 * 3600000)); if (it.avg != null && (!h.length || h[h.length - 1][1] !== it.avg || now - h[h.length - 1][0] > 900000)) h.push([now, it.avg]);
+      const past = h.find((q) => now - q[0] < 2 * 3600000 + 60000), d = past && it.avg != null ? it.avg - past[1] : 0;
+      it.trend = /incr/.test(it.faaTrend || '') ? 'worse' : /decr/.test(it.faaTrend || '') ? 'better' : past && now - past[0] > 600000 ? (d >= 5 ? 'worse' : d <= -5 ? 'better' : 'steady') : null;
+      if (past && Math.abs(d) >= 5) it.change = { min: Math.round(d), since: past[0] };
+      list.push(it);
+    }
+    for (const id of Object.keys(DHIST)) if (!list.some((x) => x.id === id) && !DHIST[id].some((q) => now - q[0] < 6 * 3600000)) delete DHIST[id];
+    try { fs.writeFileSync(DELAYF, JSON.stringify(DHIST)); } catch (e) { /* optional */ }
+    const rank = (x) => (x.kind === 'closed' ? 1e5 : x.kind === 'stop' ? 1e4 : 0) + (x.avg || 0); list.sort((a, b) => rank(b) - rank(a));
+    // the day's plan, such as "AFTER 2000 -BOS GROUND STOP/DELAY PROGRAM POSSIBLE" (times are UTC)
+    const utc = (t) => { const m = String(t).match(/(?:(\d\d)\/)?(\d\d)(\d\d)$/); if (!m) return null; const x = new Date(now); x.setUTCHours(+m[2], +m[3], 0, 0); if (m[1]) { while (x.getUTCDate() !== +m[1]) x.setUTCDate(x.getUTCDate() + 1); } else if (x.getTime() < now - 6 * 3600000) x.setUTCDate(x.getUTCDate() + 1); return x.toISOString(); };
+    const next = []; for (const p of (plan && plan.terminalPlanned) || []) {
+      const m = String(p.event || '').match(/^-?\s*([A-Z0-9/ ]+?)\s+(GROUND STOP\/(?:GROUND )?DELAY PROGRAMS?|GROUND STOPS?|(?:GROUND )?DELAY PROGRAMS?)\s*(POSSIBLE|PROBABLE|EXPECTED|LIKELY)?/); if (!m) continue;
+      const w = String(p.time || '').trim(), t = w.match(/^(AFTER|UNTIL)\s+(\S+)/), at = t ? utc(t[2]) : null; if (t && t[1] === 'UNTIL' && at && Date.parse(at) < now) continue;
+      for (const id of m[1].split(/[/ ]+/).filter((x) => /^[A-Z]{3}$/.test(x))) if (!list.some((x) => x.id === id && x.kind !== 'delay')) next.push({ id, name: (HUBS[id] || [])[2] || id, what: /STOP\/|STOP.*DELAY/.test(m[2]) ? 'stop or delays' : /STOP/.test(m[2]) ? 'ground stop' : 'delays', odds: (m[3] || 'possible').toLowerCase(), when: t ? t[1].toLowerCase() : null, at });
+    }
+    return { time: new Date().toISOString(), list, next, ice, hubs: Object.entries(HUBS).map(([id, h]) => [id, h[0], h[1]]) };
   });
 }
 
@@ -1122,12 +1278,26 @@ function moon() {
 // Map pictures, fetched here so the page never loads from another site.
 const wms = (b, w, h) => `SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&STYLES=&SRS=EPSG:4326&BBOX=${b.w},${b.s},${b.e},${b.n}&WIDTH=${w}&HEIGHT=${h}`;
 function localBox() { const k = Math.cos(CFG.home.lat * Math.PI / 180), dLat = 120 / 69.05, dLon = dLat * (880 / 800) / k; return { w: CFG.home.lon - dLon, e: CFG.home.lon + dLon, s: CFG.home.lat - dLat, n: CFG.home.lat + dLat }; }
-function homeBox(aspect) {
-  const dLat = CFG.adsb.mapMiles / 69.05, dLon = dLat / Math.cos(CFG.home.lat * Math.PI / 180) * aspect;
+function homeBox(aspect, miles = CFG.adsb.mapMiles) {
+  const dLat = miles / 69.05, dLon = dLat / Math.cos(CFG.home.lat * Math.PI / 180) * aspect;
   return { w: CFG.home.lon - dLon, e: CFG.home.lon + dLon, s: CFG.home.lat - dLat, n: CFG.home.lat + dLat };
 }
 // For an image with several sources: try each in order, skip one that failed in the last 10 minutes,
 // and remember which one answered so the screen can say where the picture came from.
+// Background maps hardly ever change, so each is kept in the data folder once it has loaded: a restart or a bad day at the
+// map server doesn't blank them. An answer that isn't a picture is never kept, and is asked for again a minute later.
+const MAPS = path.join(DATA, 'maps'), MAP_REST = new Map();
+async function baseMap(url) {
+  const f = path.join(MAPS, crypto.createHash('sha256').update(url).digest('hex').slice(0, 24)), kind = (b) => (b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : null);
+  let old = null; try { const buf = fs.readFileSync(f); if (kind(buf)) old = { buf, type: kind(buf) }; } catch (e) { /* not saved yet */ }
+  if (old && Date.now() - fs.statSync(f).mtimeMs < 30 * 86400000) return old;
+  const rest = MAP_REST.get(url); if (rest && Date.now() < rest) { if (old) return old; throw new Error('the map server is not answering'); }
+  try {
+    const v = await getBuf(url); if (!kind(v.buf)) throw new Error('map server did not return a picture');
+    try { fs.mkdirSync(MAPS, { recursive: true }); fs.writeFileSync(f, v.buf); } catch (e) { /* optional */ }
+    return { buf: v.buf, type: kind(v.buf) };
+  } catch (e) { MAP_REST.set(url, Date.now() + 60000); if (old) return old; throw e; }
+}
 const IMG_REST = new Map(), IMG_INFO = {};
 async function imageFrom(key, sources) {
   const fails = [];
@@ -1147,6 +1317,7 @@ async function imageFrom(key, sources) {
   IMG_INFO[key] = { source: null, skipped: fails, time: new Date().toISOString() };
   throw new Error('no radar source answered: ' + fails.join(', '));
 }
+const esriArea = (svc, fmt) => { const b = homeBox(1180 / 904, planesMiles()); return `https://services.arcgisonline.com/arcgis/rest/services/${svc}/MapServer/export?bbox=${b.w},${b.s},${b.e},${b.n}&bboxSR=4326&imageSR=4326&size=${Math.round(904 * (b.e - b.w) / (b.n - b.s))},904&format=${fmt}&transparent=true&f=image`; };
 const IMAGES = {
   'base-region': { ttl: 30 * 86400, url: () => esriRegion('Canvas/World_Dark_Gray_Base') },
   'lines-region': { ttl: 30 * 86400, url: () => esriRegion('Reference/World_Boundaries_and_Places') },
@@ -1157,6 +1328,9 @@ const IMAGES = {
   'base-us': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(US, 1480, 800)}&LAYERS=BlueMarble_ShadedRelief_Bathymetry&FORMAT=image/jpeg` },
   'base-home': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1), 1500, 1500)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
   'base-home-planes': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(1180 / 904), 1770, 1356)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
+  // the Planes page: the whole region, with towns named
+  'base-area': { ttl: 30 * 86400, url: () => esriArea('World_Imagery', 'jpg') },
+  'lines-area': { ttl: 30 * 86400, url: () => esriArea('Canvas/World_Dark_Gray_Reference', 'png32') },
   'base-home-wide': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(homeBox(752 / 440), 1504, 880)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
   // the home screen's local radar tile (used when no lake is set): about 120 miles each way, tile-shaped
   'base-local': { ttl: 30 * 86400, url: () => `https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?${wms(localBox(), 880, 800)}&LAYERS=Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual&FORMAT=image/jpeg` },
@@ -1217,12 +1391,14 @@ function demo(name) {
   if (name === 'lake') { const level = [], rain = []; let v = 6.43; for (let h = -168; h <= 0; h += 3) { if (h > -110 && h < -80) v += 0.028; v -= 0.002; level.push({ t: iso(h), ft: +v.toFixed(2) }); } [0, 0.02, 1.31, 0.55, 0, 0.26, 0, 0].forEach((x, i) => rain.push({ date: iso((i - 7) * 24).slice(0, 10), inches: x })); return { time: iso(0), name: CFG.lake.name, units: 'ft', level, rain, rainSource: 'Sample data', ranges: { d30: { lo: 6.38, hi: 6.63 }, d180: { lo: 6.21, hi: 6.94 }, d365: { lo: 5.92, hi: 7.31 }, avg: 6.52, historyDays: 365 } }; }
   if (name === 'sports') return null; // sample mode reads the real calendar feed, or SPORTS_FEED_FILE
   if (name === 'wxhist') { let sd = 5; const rn = () => (sd = (sd * 16807) % 2147483647) / 2147483647; const days = []; for (let i = 29; i >= 0; i--) { const d = new Date(Date.now() - i * 86400000), wet = rn() < 0.25, hi = Math.round(58 + 14 * Math.sin(i / 4) + rn() * 6); days.push({ date: localDay(d), tHi: hi, tLo: hi - 14 - Math.round(rn() * 8), rain: wet ? +(rn() * 1.4).toFixed(2) : 0, gust: Math.round(8 + rn() * 18), windAvg: Math.round(3 + rn() * 7), bar: +(30.05 + 0.2 * Math.sin(i / 3)).toFixed(2), barHi: +(30.12 + 0.2 * Math.sin(i / 3)).toFixed(2), barLo: +(29.97 + 0.2 * Math.sin(i / 3)).toFixed(2), solarPeak: wet ? 240 : Math.round(520 + rn() * 90), solarKwh: wet ? 1.1 : +(3.1 + rn()).toFixed(2), et: wet ? 0.03 : +(0.07 + rn() * 0.05).toFixed(3), rate: wet ? +(0.3 + rn() * 2.4).toFixed(2) : 0, dewHi: hi - 12 + Math.round(rn() * 6), dewLo: hi - 26 + Math.round(rn() * 6), dirs: Array.from({ length: 16 }, (_, k) => Math.round((k > 0 && k < 4 ? 60 : k > 8 && k < 12 ? 35 : 8) * (0.5 + rn()))) }); } const pts = [], nowD = new Date(), mid = new Date(nowD); mid.setHours(0, 0, 0, 0); let rr = 0; for (let t = mid.getTime(); t <= nowD.getTime(); t += 900000) { const hr = (t - mid.getTime()) / 3600000, sun = Math.max(0, Math.sin((hr - 7) / 10.5 * Math.PI)); if (hr > 3 && hr < 4.5) rr += 0.04; pts.push({ t, temp: Math.round(47 + 19 * Math.max(0, Math.sin((hr - 8) / 14 * Math.PI))), dew: 44 + Math.round(hr / 6), wind: Math.round(3 + 5 * sun + rn() * 2), gust: Math.round(7 + 9 * sun + rn() * 4), solar: Math.round(560 * sun), rain: +rr.toFixed(2), bar: +(30.1 + 0.03 * Math.sin(hr / 4)).toFixed(2) }); } return { configured: true, time: iso(0), source: 'sample', have: 30, days, today: { date: localDay(nowD), pts, src: 'sample' }, yesterday: { date: 'sample', src: 'sample', pts: (() => { const y = [], m0 = mid.getTime() - 86400000; let r2 = 0; for (let t = m0; t < mid.getTime(); t += 900000) { const hr = (t - m0) / 3600000, sun = Math.max(0, Math.sin((hr - 7) / 10.5 * Math.PI)); if (hr > 15 && hr < 17) r2 += 0.03; y.push({ t, temp: Math.round(43 + 17 * Math.max(0, Math.sin((hr - 8) / 14 * Math.PI))), dew: 40 + Math.round(hr / 5), wind: Math.round(2 + 4 * sun + rn() * 2), gust: Math.round(5 + 8 * sun + rn() * 4), solar: Math.round(420 * sun), rain: +r2.toFixed(2) }); } return y; })() } }; }
-  if (name === 'planes') { const mk = (f, mi, b, alt, sp, tr, vr, t) => { const R = Math.PI / 180, lat = CFG.home.lat + mi * Math.cos(b * R) / 69.05, lon = CFG.home.lon + mi * Math.sin(b * R) / (69.05 * Math.cos(CFG.home.lat * R)); return { hex: f, flight: f, lat, lon, miles: mi, bearing: b, alt, speed: sp, track: tr, vrate: vr, type: t }; }; return { configured: true, demo: true, time: iso(0), ringMiles: CFG.adsb.ringMiles, planes: [mk('N512RK', 5.1, 135, 2100, 95, 300, 0, 'C172'), mk('SKW3907', 6.4, 200, 6800, 250, 40, 1800, 'CRJ7'), mk('DAL1432', 7.2, 315, 4300, 210, 135, -900, 'B739'), mk('AAL2210', 21, 60, 36000, 470, 250, 0, 'A321'), mk('N44TX', 9.5, 92, 3500, 120, 270, 0, 'PA32'), mk('UAL1188', 10.9, 86, 34000, 455, 200, 0, 'B738')], noPosition: [{ hex: 'ae04d2', flight: null, rssi: -6.2 }] }; }
+  if (name === 'planes') { const mk = (f, mi, b, alt, sp, tr, vr, t) => { const R = Math.PI / 180, lat = CFG.home.lat + mi * Math.cos(b * R) / 69.05, lon = CFG.home.lon + mi * Math.sin(b * R) / (69.05 * Math.cos(CFG.home.lat * R)); return { hex: f, flight: f, lat, lon, miles: mi, bearing: b, alt, speed: sp, track: tr, vrate: vr, type: t, typeName: TYPE_NAME[t] || null, watch: watchOf({ hex: f, flight: f, t, dbFlags: t === 'C17' ? 1 : 0 }, watchCfg()) }; }; return { configured: true, demo: true, time: iso(0), ringMiles: CFG.adsb.ringMiles, planes: [mk('N512RK', 5.1, 135, 2100, 95, 300, 0, 'C172'), mk('SKW3907', 6.4, 200, 6800, 250, 40, 1800, 'CRJ7'), mk('DAL1432', 7.2, 315, 4300, 210, 135, -900, 'B739'), mk('AAL2210', 21, 60, 36000, 470, 250, 0, 'A321'), mk('N44TX', 9.5, 92, 3500, 120, 270, 0, 'PA32'), mk('UAL1188', 10.9, 86, 34000, 455, 200, 0, 'B738'), mk('RCH412', 13.5, 340, 12000, 310, 160, -800, 'C17')], noPosition: [{ hex: 'ae04d2', flight: null, rssi: -6.2 }] }; }
   return null;
 }
 
 // ---------- web server ----------
-const FEEDS = { imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
+const SPACE = require('./space.js')({ dataDir: DATA, getJson, home: () => CFG.home, hourly, sites: () => launchSites() });
+const launchSites = () => (Array.isArray(CFG.launchSites) ? CFG.launchSites : ['cape', 'starbase']);
+const FEEDS = { delays, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
@@ -1299,7 +1475,7 @@ function tideFrame(list) {
 function screensOn() {
   const on = ['home'];
   if (planeSources().length || DEMO) on.push('planes');
-  on.push('cats', 'radar');
+  on.push('cats', 'delays', 'space', 'radar');
   if ((CFG.tideStations || []).length) on.push('tides');
   if (wlOn() || DEMO) on.push('today', 'wx', 'wx2');
   if ((CFG.lake && CFG.lake.gauge) || wlOn() || DEMO) on.push('lake'); // Water: the lake, the station's water balance, or both
@@ -1321,9 +1497,9 @@ function trusted(req) {
 const maskCal = (c) => (/^https?:|^webcal:/.test(c) ? { saved: crypto.createHash('sha256').update(c).digest('hex').slice(0, 16), label: 'Private calendar link (' + (c.match(/^\w+:\/\/([^/]+)/) || [])[1] + ')' } : { id: c, label: c });
 function settingsNow() {
   const W = CFG.weatherlink || {};
-  return { home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', sports: CFG.sportsShortName || 'Sports' }),
+  return { home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', sports: CFG.sportsShortName || 'Sports' }),
     weatherlink: { stationId: W.stationId || '', hasKey: !!W.apiKey, hasSecret: !!W.apiSecret }, climateStation: CFG.climateStation || '',
-    adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0 },
+    adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0 }, launchSites: launchSites(), launchSiteNames: Object.entries(SPACE.SITES).map(([k, v]) => [k, v[0]]), watch: { ...watchCfg(), rareTypes: listTypes(watchCfg(), 'rare'), jetsTypes: listTypes(watchCfg(), 'jets') }, builtIn: { rare: [...RARE], jets: [...JETS] }, typeNames: Object.fromEntries([...new Set([...watchCfg().list, ...RARE, ...JETS, ...listTypes(watchCfg(), 'rare'), ...listTypes(watchCfg(), 'jets')])].map((x) => [x, typeName(x)]).filter((x) => x[1])),
     tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge } : null,
     elsewhere: CFG.elsewhere || [], worldClock: CFG.worldClock || [], calendars: (CFG.calendars || []).map(maskCal), boards: BOARDS(), leagues: Object.entries(LEAGUES).map(([k, v]) => [k, v.name]),
     sportsFeed: CFG.sportsFeed || '', sportsShortName: CFG.sportsShortName || '', sportsColor: CFG.sportsColor || '', sportsHomeCity: CFG.sportsHomeCity || '', sportsTeamName: CFG.sportsTeamName || '', sportsTeamId: CFG.sportsTeamId || '', sportsFollow: (CFG.sportsFollow || []).map((f) => f.name),
@@ -1340,7 +1516,9 @@ function cleanSettings(o) {
   if (o.screenSeconds) { out.screenSeconds = {}; for (const [k, v] of Object.entries(o.screenSeconds)) if (Object.values(SCREEN_KEY).includes(k)) out.screenSeconds[k] = N(v, 0, 900, 'Seconds for a page'); }
   if (o.weatherlink) { const w = o.weatherlink; out.weatherlink = { stationId: S(w.stationId || '') }; if (w.apiKey) out.weatherlink.apiKey = S(w.apiKey); if (w.apiSecret) out.weatherlink.apiSecret = S(w.apiSecret); if (w.forget) Object.assign(out.weatherlink, { apiKey: '', apiSecret: '' }); }
   if ('climateStation' in o) out.climateStation = S(o.climateStation, 8).toUpperCase();
-  if (o.adsb) { out.adsb = { url: U(o.adsb.url || '', 'The receiver address'), ringMiles: N(o.adsb.ringMiles, 2, 50, 'The alert ring'), alertSeconds: N(o.adsb.alertSeconds, 0, 300, 'Alert seconds') }; if (o.adsb.network === false) out.adsb.networks = []; else out.adsb.networks = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')).adsb.networks; }
+  if (Array.isArray(o.launchSites)) out.launchSites = o.launchSites.filter((k) => SPACE.SITES[k]);
+  if (o.adsb) { out.adsb = { url: U(o.adsb.url || '', 'The receiver address'), ringMiles: N(o.adsb.ringMiles, 2, 50, 'The alert ring'), alertSeconds: N(o.adsb.alertSeconds, 0, 300, 'Alert seconds'), ...(o.adsb.planesMiles == null ? {} : { planesMiles: N(o.adsb.planesMiles, 16, 150, 'The Planes map distance') }) }; if (o.adsb.network === false) out.adsb.networks = []; else out.adsb.networks = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')).adsb.networks; }
+  if (o.watch) { const w = o.watch; out.watch = { miles: N(w.miles, 2, 100, 'Miles for special planes'), seconds: N(w.seconds, 0, 300, 'Seconds for special planes'), list: A(w.list || [], 60).map((x) => S(x, 12).toUpperCase()).filter(Boolean) }; for (const k of ['emergency', 'military', 'rare', 'jets', 'heavy', 'helicopter']) out.watch[k] = !!w[k]; for (const [k, own] of Object.entries(TYPE_LISTS)) if (Array.isArray(w[k + 'Types'])) { const r = A(w[k + 'Types'], 300).map((x) => S(x, 4).toUpperCase()); if (r.some((x) => !/^[A-Z0-9]{2,4}$/.test(x))) bad('An aircraft type is a code like B17'); out.watch[k + 'Add'] = r.filter((x) => !own.has(x)); out.watch[k + 'Drop'] = [...own].filter((x) => !r.includes(x)); } if (out.watch.list.some((x) => !/^[A-Z0-9-]{2,12}$/.test(x))) bad('A plane on your list looks like N628TS, NASA or B52'); }
   if (o.tideStations) out.tideStations = A(o.tideStations).map((t) => (/^[A-Z0-9]{5,9}$/i.test(t.id) ? { id: String(t.id), ...(t.name ? { name: S(t.name, 40) } : {}), ...(isFinite(t.lat) && isFinite(t.lon) && t.lat != null ? { lat: +t.lat, lon: +t.lon } : {}) } : bad('That is not a tide station')));
   if ('homeTideStation' in o) out.homeTideStation = S(o.homeTideStation || '', 10);
   if ('lake' in o) out.lake = o.lake && o.lake.gauge ? { name: S(o.lake.name || '') || S(o.lake.gauge).toUpperCase(), gauge: /^[A-Z0-9]{4,8}$/i.test(o.lake.gauge) ? o.lake.gauge.toUpperCase() : bad('A lake gauge looks like PTTP1') } : null;
@@ -1375,6 +1553,7 @@ async function settingsApi(name, url, req, send) {
       const score = (t) => { const n = t.name.toLowerCase(), l = t.loc.toLowerCase(), a = t.abbr.toLowerCase(); if (!words.every((w) => (' ' + n + ' ' + a).includes(' ' + w) || (' ' + t.leagueName.toLowerCase()).includes(' ' + w))) return null; return (l === q || n === q ? 100 : 0) + (a === q ? 60 : 0) + (n.startsWith(q) ? 40 : 0) + (/^(nfl|nba|mlb|nhl)$/.test(t.league) ? 20 : /^c(fb|bb)$/.test(t.league) ? 5 : 0) - n.length / 10; };
       return send(200, JSON.stringify(sets.flat().map((t) => [score(t), t]).filter((x) => x[0] !== null).sort((a, b) => b[0] - a[0]).slice(0, 40).map((x) => x[1])));
     }
+    if (name === 'settings/planetypes') return send(200, JSON.stringify(q.length < 2 ? [] : await findTypes(q)));
     if (name === 'settings/places') {
       if (q.length < 2) return send(200, '[]');
       const [city, st] = q.split(',').map((x) => x.trim()), j = await getJson(`https://geocoding-api.open-meteo.com/v1/search?count=30&countryCode=US&name=${encodeURIComponent(city)}`);
@@ -1417,7 +1596,7 @@ http.createServer(async (req, res) => {
       if (name === 'rev') return send(200, JSON.stringify({ rev: REV }));
       if (name === 'game' && LEAGUES[url.searchParams.get('league')]) { try { return send(200, JSON.stringify(await gameDeep(url.searchParams.get('league')))); } catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); } }
       if (name.startsWith('settings')) return settingsApi(name, url, req, send);
-      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: !!((Array.isArray(CFG.follows) ? CFG.follows.length : (CFG.sportsTeamId && (CFG.sportsFollow || []).length))), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
+      if (name === 'config') return send(200, JSON.stringify({ watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: !!((Array.isArray(CFG.follows) ? CFG.follows.length : (CFG.sportsTeamId && (CFG.sportsFollow || []).length))), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = name === 'lake' && !CFG.lake ? null : demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
@@ -1440,7 +1619,7 @@ http.createServer(async (req, res) => {
       if (!im) return send(404, 'no such image', 'text/plain');
       if (!SETUP.done && !DEMO) return send(503, 'starting up', 'text/plain');
       try {
-        const v = await cached('img:' + url.pathname, im.ttl, () => (im.sources ? imageFrom(url.pathname.slice(5), im.sources) : getBuf(im.url())));
+        const v = await cached('img:' + url.pathname, im.ttl, () => (im.sources ? imageFrom(url.pathname.slice(5), im.sources) : baseMap(im.url())));
         if (!/^image\//.test(v.type)) throw new Error('map server did not return a picture');
         res.writeHead(200, { 'Content-Type': v.type, 'Cache-Control': 'max-age=120' });
         return res.end(v.buf);
@@ -1458,3 +1637,4 @@ async function setupLoop() {
   catch (e) { SETUP.error = String(e.message || e); console.log('Setup not finished, trying again in 10 minutes: ' + SETUP.error); setupTimer = setTimeout(setupLoop, 600000); }
 }
 setupLoop();
+planeTypes().catch(() => {}); // names for the plane alerts; without it they show the type code
