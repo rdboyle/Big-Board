@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Right now: the high and the low are both ranked against every year on record, each with its record
+- Elsewhere: a longitude typed without its minus sign, or a swapped latitude and longitude, is put right, and a place with no US forecast says to check its coordinates
+
 ## 0.4.0
 
 - Channels for a TV remote or keyboard: left and right switch between Main, Weather and Sports, up and down change pages, select pauses, back returns to Main

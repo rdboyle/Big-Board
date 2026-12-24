@@ -47,6 +47,14 @@ function fromOptions(o) {
 const MINE = path.join(DATA, 'settings.json');
 const readMine = () => { try { return JSON.parse(fs.readFileSync(MINE, 'utf8')); } catch (e) { return {}; } };
 const WHOLE = ['screenSeconds', 'lake']; // replaced as a unit rather than merged, so a removed entry stays removed
+// Coordinates typed by hand go wrong in two common ways: the minus sign on the longitude gets lost, or the pair is swapped.
+// Every place here is in the United States, so both can be put right. Four decimals (about 35 feet) is all the Weather Service takes.
+function fixPlace(p) {
+  let lat = +p.lat, lon = +p.lon;
+  if (Math.abs(lat) > 72 && Math.abs(lat) <= 180 && lon > 17 && lon < 72) [lat, lon] = [lon, lat];
+  if (lat > 17 && lat < 72 && lon > 60 && lon < 140) lon = -lon;
+  return { ...p, lat: +lat.toFixed(4), lon: +lon.toFixed(4) };
+}
 function loadSettings() {
   const c = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')), own = path.join(DATA, 'config.json');
   if (fs.existsSync(own)) { try { const o = JSON.parse(fs.readFileSync(own, 'utf8')); merge(c, o); console.log(`Using your settings from ${own}: ` + Object.keys(o).join(', ')); } catch (e) { console.log(`${own} could not be read, so it was ignored: ` + e.message); } }
@@ -55,6 +63,7 @@ function loadSettings() {
   if (Object.keys(m).length) console.log('Using changes from the settings page: ' + Object.keys(m).join(', '));
   // the plane map must be big enough to show the ring
   if (c.adsb.ringMiles * 1.5 > c.adsb.mapMiles) c.adsb.mapMiles = +(c.adsb.ringMiles * 1.613).toFixed(2);
+  if (Array.isArray(c.elsewhere)) c.elsewhere = c.elsewhere.map(fixPlace);
   for (const k of Object.keys(CFG)) delete CFG[k];
   Object.assign(CFG, c);
 }
