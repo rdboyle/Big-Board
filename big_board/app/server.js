@@ -241,7 +241,9 @@ async function weatherHistory() {
         h._archive = 'ok'; delete h._note;
         if (!h._full && !DEMO) setTimeout(() => backfillArchive(id), 30000);
         try { const live = await davis(), tk = localDay(new Date()); if (live && h[tk] && live.etDay != null) h[tk].et = live.etDay; } catch (e) { /* today's evaporation comes from the live reading */ }
-      } catch (e) { h._archive = 'refused'; h._note = String(e.message || e); }
+      } catch (e) { // only a real refusal (a plan without history, a bad key) waits until tomorrow; a dropped connection is tried again in 15 minutes
+        if (/^4(0[0-4]|22)\b/.test(String(e.message))) h._archive = 'refused'; else if (h._archive === 'refused') delete h._archive;
+        h._note = String(e.message || e); }
       saveWx(h);
     }
     const days = [];
@@ -638,7 +640,7 @@ async function weatherYear() {
     let days = ((await r.json()).data || []).map((x) => ({ date: x[0], hi: n(x[1]), lo: n(x[2]), rain: n(x[3]), nHi: n(x[4]), nLo: n(x[5]), nRain: n(x[6]) }));
     const mine = days.filter((x) => own[x.date] && own[x.date].tHi != null && own[x.date].rain != null).length >= days.length * 0.95;
     if (mine) days = days.map((x) => { const o = own[x.date] || {}; return { ...x, hi: num(o.tHi), lo: num(o.tLo), rain: num(o.rain) }; });
-    return { source: mine ? 'your station' : CFG.climateStation, days };
+    return { source: mine ? 'your station' : CFG.climateStation, normals: CFG.climateStation, days };
   });
 }
 
@@ -740,6 +742,13 @@ async function gameDeep(onlyLeague) {
   return { time: new Date().toISOString(), games };
 }
 const scoreTtl = {};
+// Is this a playoff game? ESPN marks bowls and small tournaments as postseason too, so college games go by their title.
+function isPlayoff(lg, slug, note) {
+  if (/pro bowl|all-star/i.test(note)) return false;
+  if (lg === 'cfb') return /post-season/.test(slug) && /playoff|championship/i.test(note); // not the other bowls, nor a conference title game
+  if (['cbb', 'wcbb', 'cbase', 'csoft', 'vball'].includes(lg)) return /\bNCAA\b.*(championship|tournament)|college world series/i.test(note);
+  return /post-season|play-in|playoff|mls-cup/i.test(slug);
+}
 async function scores(lg) {
   return cached('scores:' + lg, scoreTtl[lg] || 300, async () => {
     const { path: p, q } = LEAGUES[lg], j = await getJson(`https://site.api.espn.com/apis/site/v2/sports/${p}/scoreboard${q ? '?' + q : ''}`);
@@ -747,7 +756,7 @@ async function scores(lg) {
       const c = e.competitions[0], s = c.status || e.status, side = (h) => { const t = c.competitors.find((x) => x.homeAway === h) || {}, tm = t.team || {}, rk = t.curatedRank && t.curatedRank.current;
         return { id: String(tm.id), abbr: tm.abbreviation, name: tm.shortDisplayName || tm.displayName, color: tm.color ? '#' + tm.color : null, score: t.score, rank: rk > 0 && rk < 26 ? rk : null, record: ((t.records || [])[0] || {}).summary || '', won: !!t.winner }; };
       const sit = c.situation || {};
-      return { id: e.id, t: Date.parse(e.date), state: s.type.state, detail: s.type.shortDetail, away: side('away'), home: side('home'), tv: (c.broadcasts || []).flatMap((b) => b.names).slice(0, 2).join(', '), note: ((c.notes || [])[0] || {}).headline || '', down: sit.shortDownDistanceText ? sit.shortDownDistanceText + (sit.possessionText ? ' at ' + sit.possessionText : '') : '', ball: sit.possession ? String(sit.possession) : null, redZone: !!sit.isRedZone };
+      return { id: e.id, t: Date.parse(e.date), state: s.type.state, detail: s.type.shortDetail, away: side('away'), home: side('home'), tv: (c.broadcasts || []).flatMap((b) => b.names).slice(0, 2).join(', '), note: ((c.notes || [])[0] || {}).headline || '', playoff: isPlayoff(lg, (e.season && e.season.slug) || '', ((c.notes || [])[0] || {}).headline || ''), down: sit.shortDownDistanceText ? sit.shortDownDistanceText + (sit.possessionText ? ' at ' + sit.possessionText : '') : '', ball: sit.possession ? String(sit.possession) : null, redZone: !!sit.isRedZone };
     });
     const mine = new Set((await follows()).filter((f) => f.league === lg).map((f) => String(f.id))), isMine = (g) => mine.has(g.home.id) || mine.has(g.away.id), now = Date.now();
     for (const g of games) g.mine = isMine(g);

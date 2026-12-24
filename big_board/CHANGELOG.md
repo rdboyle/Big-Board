@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.2
+
+- New remote controls: left and right change pages in every channel, up or down opens the menu. The menu reads down one column and then the next, holds the page behind it, and always leaves the pages turning
+- Team stats are drawn as bars that show who has more; stats where less is better are red and sit at the bottom
+- Overview: a large countdown to each team's next game
+- Scoreboards: playoff games have a blue background, and long game titles are shortened
+- Year: the normal range can be followed through the bars, and the rain total sits with its difference from normal
+- Year and Water say whether rain comes from your station or the airport
+- A Paused sign beside the timer bar
+- Fixed: a dropped connection to WeatherLink stopped history updates until the next day; it now tries again in 15 minutes
+- Fixed: the win probability chart could be filled with the wrong team's colour
+
 ## 0.4.1
 
 - Right now: the high and the low are both ranked against every year on record, each with its record

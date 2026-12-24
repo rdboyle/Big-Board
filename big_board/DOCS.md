@@ -12,8 +12,8 @@ On a computer, phone or tablet, tap or click a page's name in the top bar to go 
 
 The board has three channels: **Main**, **Weather** and **Sports**. These keys work on a keyboard, and are meant to match the buttons on a Fire TV or similar remote:
 
-- **Left and right:** switch channels. A large menu shows where you are.
-- **Up and down:** change pages within the channel.
+- **Left and right:** change pages within the channel.
+- **Up or down:** open the menu. In the menu, left and right pick the channel, up and down pick the page, and Select goes there. Back closes it. Left alone for a few seconds, it goes to the page you moved to.
 - **Select, Enter, Space or Play/Pause:** pause on a page, or carry on.
 - **Back or Escape:** return to Main.
 - **T** on a keyboard changes the theme.

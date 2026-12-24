@@ -256,13 +256,46 @@ function sunTimes(date, lat, lon) {
 }
 // Short names for stat categories on the ticker and in the box.
 const statShort = (c) => ({ Points: 'PTS', Rebounds: 'REB', Assists: 'AST', Steals: 'STL', Blocks: 'BLK', 'Passing Yards': 'pass', 'Rushing Yards': 'rush', 'Receiving Yards': 'rec', Hits: 'H', 'Home Runs': 'HR', RBIs: 'RBI', 'Batting Average': 'AVG', Goals: 'G', Saves: 'SV', Kills: 'K', Digs: 'D' }[c] || c);
+// A team stat drawn as two bars that grow from the outside toward the middle. Percentages (and makes of attempts, like
+// 27-32) fill that share of their half. For counts the team with more fills its half and the other shows its share of that.
+// Stats where less is better are drawn in red, and the number in bold is always the better one.
+const BAD_STAT = /turnover|foul|^penalties|total penalties|penalty minutes|interceptions thrown|fumbles lost|sack|yellow card|red card|offside|giveaway|conceded|^errors/i;
+const isBadStat = (l) => (BAD_STAT.test(l) && !/off turnovers|penalty (goals|kicks)/i.test(l)) || /conceded/i.test(l);
+const badLast = (list) => [...list.filter((q) => !isBadStat(q.label)), ...list.filter((q) => isBadStat(q.label))]; // the red ones sit together at the bottom
+function statParts(label, us, them) {
+  const num = (t) => { t = String(t ?? '').replace(/,/g, ''); return /^-?\d*\.?\d+%?$/.test(t) ? parseFloat(t) : null; };
+  const pair = (t) => { const m = String(t ?? '').match(/^(\d+)[-\/](\d+)$/); return m ? [+m[1], +m[2]] : null; };
+  const clock = (t) => { const m = String(t ?? '').match(/^(\d+):(\d\d)$/); return m ? +m[1] * 60 + +m[2] : null; };
+  const bad = isBadStat(label);
+  let a, b, pct = false; const p = pair(us), q = pair(them);
+  if (p && q) {
+    if (/^penalties/i.test(label)) { a = p[1]; b = q[1]; } // flags-yards: compare the yards
+    else if (/sack/i.test(label)) { a = p[0]; b = q[0]; }
+    else { pct = true; a = p[1] ? p[0] / p[1] * 100 : 0; b = q[1] ? q[0] / q[1] * 100 : 0; }
+  } else if (clock(us) != null && clock(them) != null) { a = clock(us); b = clock(them); const t = a + b || 1; pct = true; a = a / t * 100; b = b / t * 100; }
+  else { a = num(us); b = num(them); if (a == null || b == null) return null; if (/%|percent|^possession$/i.test(label)) { pct = true; if (Math.max(a, b) <= 1) { a *= 100; b *= 100; } } }
+  const top = pct ? 100 : Math.max(a, b), w = (v) => (top > 0 ? Math.max(0, Math.min(100, v / top * 100)) : 0);
+  return { a: w(a), b: w(b), bad, best: a === b ? 0 : (a > b) !== bad ? 1 : 2 };
+}
+// the other team's own colour, unless it would vanish against the panel
+function barColor(them, panel) {
+  const rgb = (h) => (/^#[0-9a-f]{6}$/i.test(h || '') ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null), t = rgb(them), p = rgb(panel) || [120, 47, 64];
+  return t && Math.hypot(...t.map((v, i) => v - p[i])) > 110 && Math.max(...t) > 90 ? them : '#8fb4dd';
+}
+function statBar(st, x, size, lab) {
+  const q = statParts(st.label, st.us, st.them), n = (v, best, right) => `<span class="num" style="position:relative;font-size:${size}px;${q && q.best && !best ? 'font-weight:500;opacity:.8;' : ''}${right ? 'text-align:right' : ''}">${esc(v)}</span>`;
+  const half = (w, right, c) => `<i style="position:absolute;top:0;bottom:0;${right ? 'right:0' : 'left:0'};width:calc(${(w / 2).toFixed(1)}% - 1.5px);background:${c};border-radius:${right ? '0 5px 5px 0' : '5px 0 0 5px'}"></i>`;
+  const bars = q ? half(100, false, 'rgba(0,0,0,.18)') + half(100, true, 'rgba(0,0,0,.18)') + half(q.a, false, q.bad ? 'rgba(255,92,72,.55)' : 'rgba(230,211,163,.42)') + half(q.b, true, q.bad ? 'rgba(255,92,72,.55)' : barColor(x.them.color, CFG.sports && CFG.sports.color) + 'a6') : '';
+  return `<div class="sbar" style="position:relative;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 9px;line-height:${size < 30 ? 1 : 1.1};text-shadow:0 1px 3px rgba(0,0,0,.65)">${bars}${n(st.us, q && q.best === 1)}<span style="position:relative;text-align:center;font-size:${lab}px;white-space:nowrap">${esc(st.label)}</span>${n(st.them, q && q.best === 2, true)}</div>`;
+}
 // Win probability through the game, like ESPN's chart: above the middle line our side is favoured (cream), below theirs
 // (their colour). Dashed lines mark the periods. During a game the line stops at the current play.
+let wpCount = 0;
 function wpChart(x, live, H = 120) {
   const S2 = x.wpSeries; if (!S2 || S2.length < 2) return '';
   const W = 640, X = (f) => (f * W).toFixed(1), Y = (p) => (H - p / 100 * H).toFixed(1);
   const line = S2.map((q, i) => `${i ? 'L' : 'M'}${X(q[0])} ${Y(q[1])}`).join(''), lastX = X(S2[S2.length - 1][0]);
-  const area = `${line}L${lastX} ${H / 2}L${X(S2[0][0])} ${H / 2}Z`, them = esc(x.them.color || '#8aa'), id = 'wp' + x.id;
+  const area = `${line}L${lastX} ${H / 2}L${X(S2[0][0])} ${H / 2}Z`, them = esc(x.them.color || '#8aa'), id = 'wp' + x.id + 'n' + (++wpCount); // the same game can be on two pages, and a shared id would borrow the hidden page's clipping
   const end = S2[S2.length - 1][1];
   return `<div style="display:flex;justify-content:space-between;font-size:22px;opacity:.9"><span>${esc(x.us.abbr)} ${Math.round(end)}%</span><span style="opacity:.8">Win probability</span><span>${Math.round(100 - end)}% ${esc(x.them.abbr)}</span></div>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;flex:none;display:block;background:rgba(0,0,0,.22);border-radius:8px">
@@ -283,12 +316,12 @@ function gameBox(x, live, compact = false) {
   const status = live ? `<span class="acc" style="color:#ffd27a">● ${esc(x.detail || 'Live')}</span>${x.situation ? ' · ' + esc(x.situation) : ''}` : `${esc(x.detail || 'Final')}${won != null ? ` · ${won ? 'Win' : 'Loss'}` : ''} · ${new Date(x.date).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}`;
   const wp = wpChart(x, live, compact ? 84 : 120) || (live && x.winPct != null ? `<div style="font-size:19px;display:flex;justify-content:space-between;opacity:.85"><span>${esc(x.us.abbr)} ${x.winPct}%</span><span>Win probability</span><span>${100 - x.winPct}% ${esc(x.them.abbr)}</span></div><div style="height:10px;border-radius:5px;background:${esc(x.them.color || '#556')};overflow:hidden"><div style="height:100%;width:${x.winPct}%;background:#e6d3a3"></div></div>` : '');
   const leadCol = (t, L) => `<div style="min-width:0"><div class="lab" style="margin-bottom:4px">${esc(t.abbr)} leaders</div>${L.map((l) => `<div style="font-size:25px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="opacity:.7">${esc(statShort(l.cat))}</span> ${esc(l.name)} <b>${esc(l.value)}</b></div>`).join('')}</div>`;
-  const stats = x.stats.slice(0, compact ? 3 : 6).map((st) => `<div style="display:grid;grid-template-columns:1fr 1.4fr 1fr;font-size:25px;line-height:1.45"><span class="num" style="font-size:30px">${esc(st.us)}</span><span style="text-align:center;opacity:.75">${esc(st.label)}</span><span class="num" style="font-size:30px;text-align:right">${esc(st.them)}</span></div>`).join('');
+  const stats = badLast(x.stats.slice(0, compact ? 3 : 6)).map((st) => statBar(st, x, 30, 25)).join('');
   return `<div class="lab">${live ? 'Live' : 'Last game'} · ${esc(x.sport)}${x.mock ? ' · sample' : ''}</div>
     <div style="background:rgba(0,0,0,.22);border-radius:12px;padding:14px 18px;display:flex;flex-direction:column;gap:6px">${row(x.us, true)}${row(x.them, false)}</div>
     <div style="font-size:26px">${status}</div>${wp}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:4px">${leadCol(x.us, x.leaders.us)}${leadCol(x.them, x.leaders.them)}</div>
-    ${stats ? `<div style="margin-top:4px"><div class="lab" style="display:flex;justify-content:space-between"><span>${esc(x.us.abbr)}</span><span>Team stats</span><span>${esc(x.them.abbr)}</span></div>${stats}</div>` : ''}`;
+    ${stats ? `<div style="margin-top:4px"><div class="lab" style="display:flex;justify-content:space-between"><span>${esc(x.us.abbr)}</span><span>Team stats</span><span>${esc(x.them.abbr)}</span></div><div style="display:flex;flex-direction:column;gap:4px">${stats}</div></div>` : ''}`;
 }
 const lookUp = (p) => (p.alt == null ? '–' : Math.round(Math.atan2(p.alt, p.miles * 5280) * 180 / Math.PI));
 function chime() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(0.15, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 1.2); o.start(); o.stop(a.currentTime + 1.2); } catch (e) { /* sound blocked until the browser allows it */ } }
@@ -549,7 +582,7 @@ const R = {
       // rain, a bar for each week, against the right-hand axis, behind the lake line
       const wk = []; for (const x of Yr) { const t = Date.parse(x.date + 'T12:00'), k = Math.floor((t - s0) / (7 * 86400000)); if (!wk[k]) wk[k] = { k, in: 0 }; wk[k].in += x.rain || 0; }
       const pxIn = (H - T0 - B0) / (hi2 - lo2), rTop = Math.max(2, ...wk.filter(Boolean).map((w) => w.in)), Yrn = (v) => H - B0 - v * pxIn /* an inch of rain is as tall as an inch of lake */, bwk = 7 / 365 * (W - L0 - R0);
-      g += wk.filter(Boolean).map((w) => (w.in > 0 ? `<rect x="${(L0 + w.k * bwk + bwk * 0.15).toFixed(1)}" y="${Yrn(w.in).toFixed(1)}" width="${(bwk * 0.7).toFixed(1)}" height="${(H - B0 - Yrn(w.in)).toFixed(1)}" fill="var(--acc2)" opacity=".75"/>` : '')).join('');
+      g += wk.filter(Boolean).map((w) => (w.in > 0 ? `<rect x="${(L0 + w.k * bwk + bwk * 0.15).toFixed(1)}" y="${Yrn(w.in).toFixed(1)}" width="${Math.max(3, Math.min(bwk * 0.7, W - R0 - (L0 + w.k * bwk + bwk * 0.15))).toFixed(1)}" height="${(H - B0 - Yrn(w.in)).toFixed(1)}" fill="var(--acc2)" opacity=".75"/>` : '')).join('');
       g += [0, 2, 4, 6].filter((v) => v <= rTop + 1).map((v) => `<text x="${W - R0 + 10}" y="${Yrn(v) + 7}" font-size="20" fill="var(--acc2)">${v} in</text>`).join('');
       g += avgLine;
       g += `<polygon points="${Yr.map((x) => `${X(x.date).toFixed(1)},${Y(inch(x.hi)).toFixed(1)}`).join(' ')} ${Yr.slice().reverse().map((x) => `${X(x.date).toFixed(1)},${Y(inch(x.lo)).toFixed(1)}`).join(' ')}" fill="var(--acc)" opacity=".22"/>`;
@@ -567,9 +600,9 @@ const R = {
     const since = S.lakeyear && S.lakeyear.since ? ` · since ${new Date(S.lakeyear.since + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
     const rs = S.lakeyear && S.lakeyear.rainSource;
     $('m-lake').innerHTML = `<div style="position:absolute;inset:0;padding:22px 28px;display:grid;grid-template-rows:auto 400px auto 1fr;grid-template-columns:1fr 1fr;column-gap:36px;row-gap:6px">
-      <div class="row between" style="grid-column:span 2"><div class="lab acc">Lake level · ${esc(d.units || 'ft')} · the last year${since}</div>${rs ? `<div class="lab" style="color:var(--acc2)">Rain · inches per week · ${esc(rs)}</div>` : ''}</div>
+      <div class="row between" style="grid-column:span 2"><div class="lab acc">Lake level · ${esc(d.units || 'ft')} · the last year${since}</div>${rs ? `<div class="lab" style="color:var(--acc2)">Rain · inches per week · from ${esc(rs === 'your station' ? rs : airportName(rs))}</div>` : ''}</div>
       <div style="grid-column:span 2;min-height:0">${year}</div>
-      <div class="lab" style="margin-top:14px">This week · inches · <span style="color:var(--acc2)">rain</span> · <span class="acc">lake change</span> · <span class="acc">level below</span></div>
+      <div class="lab" style="margin-top:14px">This week · inches · <span style="color:var(--acc2)">rain${d.rainSource ? ' (' + (d.rainSource === 'Your gauge' ? 'your station' : 'airport') + ')' : ''}</span> · <span class="acc">lake change</span></div>
       <div class="row between" style="margin-top:14px"><div class="lab">Water balance · last 30 days</div><div class="lab">${R._wbHead || ''}</div></div>
       <div style="min-height:0">${chart(680, 400, 56)}</div>
       <div style="min-height:0;display:flex;flex-direction:column">${R._wb || '<div class="mut" style="font-size:22px">Shows when a weather station is set up</div>'}</div></div>`;
@@ -785,7 +818,7 @@ function show() {
   setTimeout(() => flowStart(), 50); // the tides map's drifting water runs only while it is on screen
   document.querySelectorAll('.screen').forEach((el) => el.classList.remove('on'));
   $(alerting ? 's-alert' : 's-' + SCREENS[current][0]).classList.add('on');
-  $('nav').innerHTML = (paused ? '<span class="hold">paused</span>' : '') + (chanId() === 'main' ? '' : `<span class="chan">${CHANS[chan].name}</span>`) + SCREENS.map((s, i) => `<span data-i="${i}" class="${!alerting && i === current ? 'on' : ''}">${s[1]}</span>`).join('');
+  $('nav').innerHTML = (chanId() === 'main' ? '' : `<span class="chan">${CHANS[chan].name}</span>`) + SCREENS.map((s, i) => `<span data-i="${i}" class="${!alerting && i === current ? 'on' : ''}">${s[1]}</span>`).join('');
 }
 // How long a screen stays: its own time if one is set, otherwise the default (twice the default for Home).
 const screenMs = (id) => 1000 * ((CFG.screenSeconds || {})[id] || CFG.rotateSeconds * (id === 'home' || id === 'wradar' ? 2 : 1));
@@ -799,7 +832,7 @@ function drawGlass() {
   const frac = alerting ? (alertUntil - Date.now()) / ALERT_MS : remaining / flipTotal;
   if (mode !== glassMode) { bar.style.transition = 'none'; bar.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; void bar.offsetWidth; bar.style.transition = ''; glassMode = mode; }
   else bar.style.width = Math.max(0, Math.min(1, frac)) * 100 + '%';
-  el.className = mode;
+  el.className = mode; $('held').hidden = mode !== 'held';
 }
 // Run fn just after each whole second, so the clock's seconds never skip or stall.
 function onTheSecond(fn) { setTimeout(() => { fn(); onTheSecond(fn); }, 1010 - (Date.now() % 1000)); }
@@ -831,7 +864,7 @@ function tick() {
     // once; if that happens to the same screen a second time, the board just moves on.
     if (!paused && remaining < 5000) { if (bumped) return go(current + 1); remaining = 5000; bumped = true; }
     show();
-  } else if (!paused && !alertUntil) { remaining -= dt; if (remaining <= 0) return go(current + 1); }
+  } else if (!paused && !alertUntil && !menuAt) { remaining -= dt; if (remaining <= 0) return go(current + 1); }
   drawGlass();
 }
 function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = `translate(-50%,-50%) scale(${s})`; }
@@ -840,12 +873,14 @@ addEventListener('resize', fit);
 addEventListener('keydown', (e) => {
   if (!CFG || !CFG.setup.done) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const back = ['Escape', 'Backspace', 'GoBack', 'BrowserBack'].includes(e.key);
-  if (/^Arrow/.test(e.key) || e.key === ' ' || (back && chan)) e.preventDefault();
-  if (e.key === 'ArrowRight') setChannel(chan + 1); else if (e.key === 'ArrowLeft') setChannel(chan - 1);
-  else if (e.key === 'ArrowDown') { alertUntil = 0; go(current + 1); menu(1600); } else if (e.key === 'ArrowUp') { alertUntil = 0; go(current - 1); menu(1600); }
+  const back = ['Escape', 'Backspace', 'GoBack', 'BrowserBack'].includes(e.key), ok = e.key === ' ' || e.key === 'Enter' || e.key === 'MediaPlayPause';
+  if (/^Arrow/.test(e.key) || e.key === ' ' || (back && (chan || menuAt))) e.preventDefault();
+  if (menuAt) { // the menu is up: the arrows move its highlight, select goes there, Back puts it away
+    if (/^Arrow/.test(e.key)) menuMove(e.key.slice(5)); else if (back) menuClose(); else if (ok && !e.repeat) menuPick();
+  } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { alertUntil = 0; go(current + (e.key === 'ArrowRight' ? 1 : -1)); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') menuOpen();
   else if (back) { if (chan) setChannel(0); }
-  else if ((e.key === ' ' || e.key === 'Enter' || e.key === 'MediaPlayPause') && !e.repeat) { paused = !paused; show(); drawGlass(); }
+  else if (ok && !e.repeat) { paused = !paused; show(); drawGlass(); }
   else if (e.key === 't') { const cur = document.body.className.replace('t-', '') || 'dark'; setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]); }
 });
 
