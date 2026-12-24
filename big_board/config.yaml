@@ -46,7 +46,7 @@ schema:
   rotate_seconds: int(5,900)
   metar_map: list(chart|satellite)?
   screen_times:
-    - screen: list(home|planes|metars|radar|tides|today|month|wind|water|water_wind|lake|sports)
+    - screen: list(home|planes|metars|delays|space|radar|tides|today|month|wind|water|water_wind|lake|sports)
       seconds: int(0,900)
   weatherlink_api_key: password?
   weatherlink_api_secret: password?
