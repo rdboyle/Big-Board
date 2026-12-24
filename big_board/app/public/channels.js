@@ -62,25 +62,40 @@ function refreshSports() {
 }
 function startChannels() {
   const r = CFG.region, m = $('s-wradar');
-  m.innerHTML = `<div class="map" id="m-wradar"><img class="full" src="img/base-region" alt=""><div id="loop"></div><img class="full lines" src="img/lines-region" alt=""><svg class="full" id="wr-over" viewBox="0 0 1480 880"></svg><div id="wr-time" class="num"></div></div><aside id="a-wradar"></aside>`;
+  m.innerHTML = `<div class="map" id="m-wradar"><img class="full" src="img/base-region" alt=""><div id="loop"></div><img class="full lines" src="img/lines-region" alt=""><svg class="full" id="wr-over" viewBox="0 0 1480 880"></svg><div id="wr-time" class="num"></div><div id="wr-note"></div></div><aside id="a-wradar"></aside>`;
   every('alerts', 60); every('hourly', 900); if (CFG.hasYear) every('wxyear', 21600);
   loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
   loadLoop(); setInterval(loadLoop, 60000); setInterval(stepLoop, 450);
 }
 
 // ---------- close-up radar loop: the last hour, a picture every 5 minutes ----------
-let frames = [], fi = 0, hold = 0, loopKey = '';
-function loadLoop() {
-  if (chanId() !== 'weather') return;
-  const end = Math.floor((Date.now() - 6 * 60000) / 300000) * 300000, key = String(end); if (key === loopKey && frames.some((f) => f.ok)) return; loopKey = key;
-  const old = new Map(frames.map((f) => [f.t, f]));
-  frames = Array.from({ length: 13 }, (_, i) => end - (12 - i) * 300000).map((t) => { const o = old.get(t); if (o && o.ok) return o; const im = new Image(), f = { t, im, ok: false }; im.className = 'full'; im.alt = ''; im.onload = () => { f.ok = true; }; im.src = 'img/radar-loop?t=' + new Date(t).toISOString().slice(0, 16); return f; });
-  const box = $('loop'); if (box) box.replaceChildren(...frames.map((f) => f.im)); fi = 0; hold = 0;
+// Every picture in a loop comes from one source (the server says which). When that changes, or a new picture is due, the old
+// loop keeps playing until the new one has loaded.
+let frames = [], fi = 0, hold = 0, loopKey = '', loopBusy = false, loopDown = false;
+async function loadLoop() {
+  if (chanId() !== 'weather' || loopBusy) return; loopBusy = true;
+  try {
+    const s = await (await fetch('api/radarloop')).json(); if (s.error) return; // still starting up
+    loopDown = !s.id; const note = $('wr-note');
+    if (note) { note.textContent = loopDown ? 'No radar source is answering' : s.skipped.length ? `From ${s.source} (${s.skipped.join(', ')} not answering)` : ''; note.className = loopDown ? 'bad' : ''; }
+    if (loopDown) { if (frames.length && Date.now() - frames[frames.length - 1].t > 3600000) showFrames([]); loopKey = ''; return; } // an hour-old loop is worse than none
+    const end = Math.floor((Date.now() - 6 * 60000) / 300000) * 300000, key = s.id + end; if (key === loopKey && frames.some((f) => f.ok)) return; loopKey = key;
+    const old = new Map(frames.filter((f) => f.ok && f.src === s.id).map((f) => [f.t, f])), waits = [];
+    const next = Array.from({ length: 13 }, (_, i) => end - (12 - i) * 300000).map((t) => {
+      if (old.has(t)) return old.get(t);
+      const im = new Image(), f = { t, im, src: s.id, ok: false }; im.className = 'full'; im.alt = '';
+      waits.push(new Promise((done) => { im.onload = () => { f.ok = true; done(); }; im.onerror = done; }));
+      im.src = `img/radar-loop?s=${s.id}&t=` + new Date(t).toISOString().slice(0, 16); return f;
+    });
+    if (frames.some((f) => f.ok)) { await Promise.all(waits); if (!next.some((f) => f.ok)) { loopKey = ''; return; } }
+    showFrames(next);
+  } catch (e) { /* the board's own server is away; try again in a minute */ } finally { loopBusy = false; }
 }
+function showFrames(list) { frames = list; const box = $('loop'); if (box) box.replaceChildren(...frames.map((f) => f.im)); fi = 0; hold = 0; }
 function stepLoop() {
   if (!$('s-wradar').classList.contains('on')) return;
-  if (!frames.length) return loadLoop();
-  const ok = frames.filter((f) => f.ok); if (!ok.length) { $('wr-time').textContent = 'Loading radar…'; return; }
+  if (!frames.length && !loopDown) loadLoop();
+  const ok = frames.filter((f) => f.ok); $('wr-time').hidden = !ok.length && loopDown; if (!ok.length) { $('wr-time').textContent = 'Loading radar…'; return; }
   if (hold > 0) { hold--; return; }
   fi = (fi + 1) % ok.length; ok.forEach((f, i) => { f.im.style.opacity = i === fi ? 1 : 0; });
   $('wr-time').textContent = time(ok[fi].t) + (fi === ok.length - 1 ? ' · latest' : ''); if (fi === ok.length - 1) hold = 4;

@@ -95,8 +95,8 @@ async function getJson(url, headers) {
   if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`);
   return r.json();
 }
-async function getBuf(url) {
-  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(30000) });
+async function getBuf(url, ms = 30000) {
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(ms) });
   if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`);
   return { buf: Buffer.from(await r.arrayBuffer()), type: r.headers.get('content-type') || 'application/octet-stream' };
 }
@@ -1349,6 +1349,57 @@ const IMAGES = {
   ] },
 };
 
+// ---------- the close-up radar loop's sources, tried in this order ----------
+// NCEP comes before nowCOAST because its colors nearly match Iowa State's.
+// (nowCOAST lists times only on its lower-48 layer, not on the all-areas one the still pictures use.)
+// Iowa State draws any 5-minute mark. NOAA's servers only hold the scans they list, so the list is read first and the scan
+// nearest the mark is used, or none when the closest is more than 2.5 minutes off.
+class NoScan extends Error {}
+async function noaaScans(base, layer) {
+  return cached(`scans:${base}`, 60, async () => {
+    const xml = (await getBuf(`${base}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities`, 12000)).buf.toString();
+    const at = xml.search(new RegExp(`<Name>(?:[\\w-]+:)?${layer}</Name>`)), own = at < 0 ? '' : xml.slice(at).split(/<Layer[\s>]|<\/Layer>/)[0];
+    const m = own.match(/<(?:Dimension|Extent)[^>]*name="time"[^>]*>([^<]+)</i); if (!m) throw new Error('no scan times listed');
+    const out = [];
+    for (const part of m[1].trim().split(/\s*,\s*/)) {
+      const [a, b, step] = part.split('/'), t0 = Date.parse(a); if (!isFinite(t0)) continue;
+      const d = /^P(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)$/.exec(step || ''), ms = d ? ((+d[1] || 0) * 3600 + (+d[2] || 0) * 60 + (+d[3] || 0)) * 1000 : 0;
+      if (!b || !ms) { out.push({ at: t0, raw: a }); continue; }
+      const t1 = Date.parse(b); // a range: only the end of it matters here
+      for (let t = t0 + Math.max(0, Math.ceil((t1 - 3 * 3600000 - t0) / ms)) * ms; t <= t1; t += ms) out.push({ at: t, raw: new Date(t).toISOString() });
+    }
+    return out;
+  });
+}
+const noaaLoop = (base, layer) => async (at) => {
+  const near = (await noaaScans(base, layer)).reduce((p, x) => (!p || Math.abs(x.at - at) < Math.abs(p.at - at) ? x : p), null);
+  if (!near || Math.abs(near.at - at) > 150000) throw new NoScan('no scan near that time');
+  return `${base}?${wms(regionBox(), 1480, 880)}&LAYERS=${layer}&FORMAT=image/png&TRANSPARENT=TRUE&TIME=${encodeURIComponent(near.raw)}`;
+};
+const LOOP_SOURCES = [
+  { id: 'iem', name: 'Iowa State', url: async (at) => `https://mesonet.agron.iastate.edu/cgi-bin/wms/nexrad/n0q-t.cgi?${wms(regionBox(), 1480, 880)}&LAYERS=nexrad-n0q-wmst&FORMAT=image/png&TRANSPARENT=TRUE&TIME=${new Date(at).toISOString().slice(0, 16)}:00Z` },
+  { id: 'ncep', name: 'NOAA NCEP', url: noaaLoop('https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows', 'conus_bref_qcd') },
+  { id: 'nowcoast', name: 'NOAA nowCOAST', url: noaaLoop('https://nowcoast.noaa.gov/geoserver/observations/weather_radar/ows', 'conus_base_reflectivity_mosaic') },
+];
+const loopFrame = (src, at) => cached(`loop:${new Date(at).toISOString().slice(0, 16)}:${src.id}`, 3 * 3600, async () => {
+  const v = await getBuf(await src.url(at), 12000); if (!/^image\//.test(v.type)) throw new Error('no picture'); return v;
+});
+// Which source the whole loop comes from: they color rain differently, so one loop never mixes them. A source is good when it
+// can draw a recent mark (NOAA's newest scan can run late, so the last few are tried); one that fails is left alone for 10 minutes.
+let loopWas = null;
+const loopSource = () => cached('loopsource', 45, async () => {
+  const end = Math.floor((Date.now() - 6 * 60000) / 300000) * 300000, skipped = []; let source = null;
+  for (const src of LOOP_SOURCES) {
+    if (Date.now() < (IMG_REST.get('loop:' + src.name) || 0)) { skipped.push(src.name); continue; }
+    try {
+      for (let i = 0; !source; i++) try { await loopFrame(src, end - i * 300000); source = src; } catch (e) { if (!(e instanceof NoScan) || i === 3) throw e; }
+      break;
+    } catch (e) { IMG_REST.set('loop:' + src.name, Date.now() + 600000); skipped.push(src.name); }
+  }
+  const now = source ? source.name : 'none'; if (now !== loopWas && (skipped.length || loopWas)) console.log(`radar loop: using ${now}${skipped.length ? '; not answering: ' + skipped.join(', ') : ''}`); loopWas = now;
+  return { id: source && source.id, source: source && source.name, skipped };
+});
+
 // ---------- the climate station's full record (often 80+ years), for "how unusual is today" ----------
 // Pulled once from the NOAA regional climate centers (ACIS) and kept in data/climate.json.
 // For each calendar day it stores the record high and low with their years, and the spread of
@@ -1398,7 +1449,7 @@ function demo(name) {
 // ---------- web server ----------
 const SPACE = require('./space.js')({ dataDir: DATA, getJson, home: () => CFG.home, hourly, sites: () => launchSites() });
 const launchSites = () => (Array.isArray(CFG.launchSites) ? CFG.launchSites : ['cape', 'starbase']);
-const FEEDS = { delays, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
+const FEEDS = { delays, radarloop: loopSource, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
@@ -1608,10 +1659,10 @@ http.createServer(async (req, res) => {
       if (url.pathname === '/img/radar-loop') { // one frame of the close-up radar loop, by its time (UTC, on a 5-minute mark)
         const t = url.searchParams.get('t') || '', at = Date.parse(t + ':00Z');
         if (!/^\d{4}-\d\d-\d\dT\d\d:\d[05]$/.test(t) || !(Date.now() - at < 3 * 3600000 && at <= Date.now())) return send(404, 'no such frame', 'text/plain');
-        for (const k of cache.keys()) if (k.startsWith('loop:') && Date.now() - Date.parse(k.slice(5) + ':00Z') > 3 * 3600000) cache.delete(k);
+        const src = LOOP_SOURCES.find((x) => x.id === (url.searchParams.get('s') || 'iem')); if (!src) return send(404, 'no such source', 'text/plain');
+        for (const k of cache.keys()) if (k.startsWith('loop:') && Date.now() - Date.parse(k.slice(5, 21) + ':00Z') > 3 * 3600000) cache.delete(k);
         try {
-          const v = await cached('loop:' + t, 3 * 3600, () => getBuf(`https://mesonet.agron.iastate.edu/cgi-bin/wms/nexrad/n0q-t.cgi?${wms(regionBox(), 1480, 880)}&LAYERS=nexrad-n0q-wmst&FORMAT=image/png&TRANSPARENT=TRUE&TIME=${t}:00Z`));
-          if (!/^image\//.test(v.type)) { cache.delete('loop:' + t); throw new Error('no picture'); }
+          const v = await loopFrame(src, at);
           res.writeHead(200, { 'Content-Type': v.type, 'Cache-Control': 'max-age=7200' }); return res.end(v.buf);
         } catch (e) { return send(502, String(e.message || e), 'text/plain'); }
       }

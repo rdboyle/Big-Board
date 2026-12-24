@@ -128,6 +128,9 @@ body.ticker-on #glass{bottom:69px;height:4px}
 #m-wradar #loop img{opacity:0}
 #m-wradar .lines{opacity:.4}
 #wr-time{position:absolute;left:18px;bottom:16px;font-size:36px;padding:8px 16px;border-radius:10px;background:rgba(8,12,18,.8);color:#fff}
+#wr-note{position:absolute;right:18px;bottom:16px;font-size:22px;padding:8px 14px;border-radius:10px;background:rgba(8,12,18,.8);color:#fff}
+#wr-note:empty{display:none}
+#wr-note.bad{font-size:30px;color:#ff9f43}
 
 #s-spgame.on{gap:20px}
 .bx{border-collapse:collapse;width:100%;table-layout:fixed;font:500 21px/1.24 var(--disp)}

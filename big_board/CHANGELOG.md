@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+- The Weather channel's radar loop has two backups. When Iowa State isn't answering it comes from NOAA NCEP, then NOAA nowCOAST, says so on the map, and goes back when Iowa State returns. If none answer it says that instead of loading forever
+
 ## 0.4.4
 
 - New Space page: a countdown to the next launch from the sites you pick (Cape Canaveral and Starbase to start), with its window, holds and moved liftoff times; what comes after it with days to go; and when the space station or a fresh satellite train can be seen from home

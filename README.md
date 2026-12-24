@@ -60,6 +60,7 @@ All free, and nothing needs an account except your own WeatherLink station.
 | Stations near other places | NOAA MADIS |
 | Aircraft types | tar1090-db |
 | Radar | Iowa State Mesonet, NOAA nowCOAST, NOAA/NCEP MRMS (tried in that order) |
+| Radar loop | Iowa State Mesonet, NOAA/NCEP MRMS, NOAA nowCOAST (tried in that order) |
 | Satellite base maps | NASA GIBS |
 | Tides | NOAA CO-OPS (tidesandcurrents.noaa.gov) |
 | Lake and river levels | NOAA National Water Prediction Service |

@@ -109,4 +109,4 @@ A `config.json` placed in that folder is read too, for anyone moving from runnin
 
 ## When something is blank
 
-Every feed is fetched independently, so one source being down only blanks its own tile. The radar falls back through three sources by itself, and the plane feed falls back from your receiver to the public networks. The add-on's **Log** tab says which source answered and which didn't.
+Every feed is fetched independently, so one source being down only blanks its own tile. The radar pages and the Weather channel's radar loop each fall back through three sources by themselves, and the plane feed falls back from your receiver to the public networks. The add-on's **Log** tab says which source answered and which didn't.
