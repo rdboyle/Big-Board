@@ -56,7 +56,7 @@ configuration:
     name: Lake or river name
   lake_gauge:
     name: Lake or river gauge
-    description: National Water Prediction Service gauge code, such as CLPF1, from water.noaa.gov. Adds the lake screen.
+    description: National Water Prediction Service gauge code, such as PTTP1, from water.noaa.gov. Adds the lake screen.
   sports_calendar_rss:
     name: Team calendar feed
     description: A school athletics site's calendar feed, usually https://<site>/calendar.ashx/calendar.rss. Adds the sports screen.

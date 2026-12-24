@@ -6,6 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const crypto = require('crypto');
 
 // ---------- settings ----------
 // config.json holds the defaults. Your own settings go in data/config.json (never touched by updates), or, when
@@ -13,14 +14,8 @@ const zlib = require('zlib');
 const ADDON = fs.existsSync('/data/options.json');
 const DATA = process.env.BIGBOARD_DATA || (ADDON ? '/config' : path.join(__dirname, 'data'));
 try { fs.mkdirSync(DATA, { recursive: true }); } catch (e) { /* read-only is handled where files are written */ }
-const CFG = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+const CFG = {};
 const merge = (base, over) => { for (const [k, v] of Object.entries(over)) { if (v === undefined) continue; if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object' && !Array.isArray(base[k])) merge(base[k], v); else base[k] = v; } return base; };
-(() => {
-  const mine = path.join(DATA, 'config.json');
-  if (!fs.existsSync(mine)) return;
-  try { const o = JSON.parse(fs.readFileSync(mine, 'utf8')); merge(CFG, o); console.log(`Using your settings from ${mine}: ` + Object.keys(o).join(', ')); }
-  catch (e) { console.log(`${mine} could not be read, so it was ignored: ` + e.message); }
-})();
 // Home Assistant add-on options, named the way they appear on the Configuration tab. Blank means "not set".
 // Screen names as they appear in settings, and the page's own ids for them.
 const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', sports: 'sports' };
@@ -47,12 +42,23 @@ function fromOptions(o) {
     worldClock: list(o.world_clock, (x) => (x && str(x.name) && str(x.timezone) ? { name: x.name, tz: x.timezone } : null)),
   };
 }
-if (ADDON) {
-  try { merge(CFG, fromOptions(JSON.parse(fs.readFileSync('/data/options.json', 'utf8')))); console.log('Using the add-on options from Home Assistant'); }
-  catch (e) { console.log('Add-on options could not be read: ' + e.message); }
+// Settings are layered, later ones winning: config.json, data/config.json, the add-on's Configuration tab, then
+// whatever was changed on Big Board's own settings page (settings.json in the data folder).
+const MINE = path.join(DATA, 'settings.json');
+const readMine = () => { try { return JSON.parse(fs.readFileSync(MINE, 'utf8')); } catch (e) { return {}; } };
+const WHOLE = ['screenSeconds', 'lake']; // replaced as a unit rather than merged, so a removed entry stays removed
+function loadSettings() {
+  const c = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')), own = path.join(DATA, 'config.json');
+  if (fs.existsSync(own)) { try { const o = JSON.parse(fs.readFileSync(own, 'utf8')); merge(c, o); console.log(`Using your settings from ${own}: ` + Object.keys(o).join(', ')); } catch (e) { console.log(`${own} could not be read, so it was ignored: ` + e.message); } }
+  if (ADDON) { try { merge(c, fromOptions(JSON.parse(fs.readFileSync('/data/options.json', 'utf8')))); console.log('Using the add-on options from Home Assistant'); } catch (e) { console.log('Add-on options could not be read: ' + e.message); } }
+  const m = readMine(); merge(c, m); for (const k of WHOLE) if (k in m) c[k] = m[k];
+  if (Object.keys(m).length) console.log('Using changes from the settings page: ' + Object.keys(m).join(', '));
+  // the plane map must be big enough to show the ring
+  if (c.adsb.ringMiles * 1.5 > c.adsb.mapMiles) c.adsb.mapMiles = +(c.adsb.ringMiles * 1.613).toFixed(2);
+  for (const k of Object.keys(CFG)) delete CFG[k];
+  Object.assign(CFG, c);
 }
-// the plane map must be big enough to show the ring
-if (CFG.adsb.ringMiles * 1.5 > CFG.adsb.mapMiles) CFG.adsb.mapMiles = +(CFG.adsb.ringMiles * 1.613).toFixed(2);
+loadSettings();
 const wlOn = () => !!(CFG.weatherlink && CFG.weatherlink.apiKey && CFG.weatherlink.apiSecret);
 // ESPN paths for live scores, found from the sport's name so nobody has to look them up.
 const ESPN = { football: 'football/college-football', "men's basketball": 'basketball/mens-college-basketball', "women's basketball": 'basketball/womens-college-basketball', baseball: 'baseball/college-baseball', softball: 'baseball/college-softball', "men's soccer": 'soccer/usa.ncaa.m.1', "women's soccer": 'soccer/usa.ncaa.w.1', volleyball: 'volleyball/womens-college-volleyball', "women's volleyball": 'volleyball/womens-college-volleyball' };
@@ -289,6 +295,7 @@ async function weather(place) {
       if (per.isDaytime) { d.hi = per.temperature; d.sky = per.shortForecast; }
       else { d.lo = per.temperature; if (!d.sky) d.sky = per.shortForecast; }
     }
+    const P = fc.properties.periods, nx = P.find((x) => !x.isDaytime), night = nx ? { lo: nx.temperature, date: nx.endTime.slice(0, 10), on: nx === P[0] } : null; // the next low, and the morning it falls on
     let now = null;
     const st = p.station || (p === CFG.home ? CFG.home.station : nearest);
     if (st) {
@@ -336,7 +343,7 @@ async function weather(place) {
       try { const d = await davis(p.weatherlinkStation); if (d) now = { ...d, sky: now && now.sky, airport: st }; }
       catch (e) { now = { ...(now || {}), stationError: String(e.message || e) }; }
     }
-    return { name: p.name, source: 'National Weather Service', now, days: days.slice(0, 7), forecastError };
+    return { name: p.name, source: 'National Weather Service', now, night, days: days.slice(0, 7), forecastError };
   });
 }
 
@@ -531,7 +538,7 @@ async function calendarEvents(from, to) {
   }
   return evs;
 }
-// Where an event's location is: OpenStreetMap's search for the whole text, then for shorter tails of it ("Highlands, NC"),
+// Where an event's location is: OpenStreetMap's search for the whole text, then for shorter tails of it ("Estes Park, CO"),
 // remembered in the data folder so each place is looked up once.
 const GEO_FILE = () => path.join(DATA, 'geocode.json');
 let GEO = null, geoLast = 0;
@@ -577,6 +584,173 @@ async function trips() {
     return found.sort((a, b) => (a.from < b.from ? -1 : 1));
   });
 }
+// ---------- the Weather channel ----------
+// The area around home for the close-up radar: about 145 miles up and down, wider side to side, in the map panel's shape.
+function regionBox() { const dLat = 2.1, dLon = dLat * (1480 / 880) / Math.cos(CFG.home.lat * Math.PI / 180); return { w: +(CFG.home.lon - dLon).toFixed(4), e: +(CFG.home.lon + dLon).toFixed(4), s: +(CFG.home.lat - dLat).toFixed(4), n: +(CFG.home.lat + dLat).toFixed(4) }; }
+const esriRegion = (svc) => { const b = regionBox(), h = 880, w = Math.round(h * (b.e - b.w) / (b.n - b.s)); return `https://services.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/export?bbox=${b.w},${b.s},${b.e},${b.n}&bboxSR=4326&imageSR=4326&size=${w},${h}&format=png32&transparent=true&f=image`; };
+// Alerts in force at home, and every tornado, severe storm and flash flood warning whose outline touches the close-up map.
+async function alerts() {
+  return cached('alerts', 60, async () => {
+    const H = { Accept: 'application/geo+json' }, { lat, lon } = CFG.home, b = regionBox();
+    const [mine, warn] = await Promise.all([
+      getJson(`https://api.weather.gov/alerts/active?point=${lat},${lon}`, H),
+      getJson('https://api.weather.gov/alerts/active?event=' + encodeURIComponent('Tornado Warning,Severe Thunderstorm Warning,Flash Flood Warning'), H).catch(() => null)]);
+    const slim = (p) => ({ event: p.event, severity: p.severity, ends: p.ends || p.expires, headline: p.headline, area: p.areaDesc, text: p.description || '', what: p.instruction || '' });
+    const rank = (e) => (/Tornado Warning/.test(e) ? 0 : /Warning/.test(e) ? 1 : /Watch/.test(e) ? 2 : 3);
+    const near = [];
+    for (const f of (warn && warn.features) || []) {
+      const g = f.geometry; if (!g) continue;
+      const ring = g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates[0][0] : null; if (!ring) continue;
+      if (!ring.some(([x, y]) => x > b.w && x < b.e && y > b.s && y < b.n)) continue;
+      // distance to the nearest edge of the warned area; 0 when home is inside it
+      let inside = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if ((ring[i][1] > lat) !== (ring[j][1] > lat) && lon < (ring[j][0] - ring[i][0]) * (lat - ring[i][1]) / (ring[j][1] - ring[i][1]) + ring[i][0]) inside = !inside;
+      const mb = inside ? { miles: 0, bearing: null } : ring.flatMap((q, i) => { const n = ring[(i + 1) % ring.length]; return [0, 0.25, 0.5, 0.75].map((k) => milesAndBearing(lat, lon, q[1] + (n[1] - q[1]) * k, q[0] + (n[0] - q[0]) * k)); }).reduce((p, x) => (x.miles < p.miles ? x : p));
+      near.push({ ...slim(f.properties), ring, miles: Math.round(mb.miles), bearing: mb.bearing });
+    }
+    return { time: new Date().toISOString(), warningsKnown: !!warn, home: (mine.features || []).map((f) => slim(f.properties)).sort((x, y) => rank(x.event) - rank(y.event)), near: near.sort((x, y) => rank(x.event) - rank(y.event) || x.miles - y.miles) };
+  });
+}
+async function hourly() {
+  return cached('hourly', 900, async () => {
+    const { lat, lon } = CFG.home, pt = await cached(`pt:${lat},${lon}`, 86400, () => getJson(`https://api.weather.gov/points/${lat},${lon}`));
+    const j = await getJson(pt.properties.forecastHourly);
+    return { hours: j.properties.periods.slice(0, 49).map((p) => ({ t: p.startTime, temp: p.temperature, dew: p.dewpoint && p.dewpoint.value != null ? cToF(p.dewpoint.value) : null, pop: (p.probabilityOfPrecipitation && p.probabilityOfPrecipitation.value) || 0, wind: parseInt(p.windSpeed, 10) || 0, dir: p.windDirection, sky: p.shortForecast })) };
+  });
+}
+// The last 365 days against normal: your own station when it has nearly all of them, otherwise the climate station.
+async function weatherYear() {
+  if (!CFG.climateStation) return { configured: false, days: [] };
+  return cached('wxyear', 6 * 3600, async () => {
+    const end = new Date(), start = new Date(end.getTime() - 364 * 86400000);
+    const r = await fetch('https://data.rcc-acis.org/StnData', { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000),
+      body: JSON.stringify({ sid: CFG.climateStation, sdate: localDay(start), edate: localDay(end), elems: [{ name: 'maxt' }, { name: 'mint' }, { name: 'pcpn' }, { name: 'maxt', normal: '1' }, { name: 'mint', normal: '1' }, { name: 'pcpn', normal: '1' }] }) });
+    if (!r.ok) throw new Error('climate service said ' + r.status);
+    const n = (v) => (v === 'T' ? 0 : isFinite(parseFloat(v)) ? parseFloat(v) : null), own = loadWx();
+    let days = ((await r.json()).data || []).map((x) => ({ date: x[0], hi: n(x[1]), lo: n(x[2]), rain: n(x[3]), nHi: n(x[4]), nLo: n(x[5]), nRain: n(x[6]) }));
+    const mine = days.filter((x) => own[x.date] && own[x.date].tHi != null && own[x.date].rain != null).length >= days.length * 0.95;
+    if (mine) days = days.map((x) => { const o = own[x.date] || {}; return { ...x, hi: num(o.tHi), lo: num(o.tLo), rain: num(o.rain) }; });
+    return { source: mine ? 'your station' : CFG.climateStation, days };
+  });
+}
+
+// ---------- the Sports channel: whole-league scoreboards ----------
+const L = (name, path, q) => ({ name, path, q });
+const LEAGUES = {
+  nfl: L('NFL', 'football/nfl'), cfb: L('College football', 'football/college-football', 'groups=80&limit=100'),
+  cbb: L('College basketball', 'basketball/mens-college-basketball', 'groups=50&limit=200'), wcbb: L("Women's college basketball", 'basketball/womens-college-basketball', 'groups=50&limit=200'),
+  nba: L('NBA', 'basketball/nba'), wnba: L('WNBA', 'basketball/wnba'), mlb: L('MLB', 'baseball/mlb'), nhl: L('NHL', 'hockey/nhl'),
+  cbase: L('College baseball', 'baseball/college-baseball', 'limit=200'), csoft: L('College softball', 'baseball/college-softball', 'limit=200'),
+  mls: L('MLS', 'soccer/usa.1'), nwsl: L('NWSL', 'soccer/usa.nwsl'), epl: L('Premier League', 'soccer/eng.1'),
+  wsoc: L("Women's college soccer", 'soccer/usa.ncaa.w.1', 'limit=200'), msoc: L("Men's college soccer", 'soccer/usa.ncaa.m.1', 'limit=200'), vball: L('College volleyball', 'volleyball/womens-college-volleyball', 'limit=200'),
+};
+const BOARDS = () => (Array.isArray(CFG.boards) ? CFG.boards.filter((k) => LEAGUES[k]) : ['nfl', 'cfb', 'cbb', 'nba']);
+const keyOf = (espn) => Object.keys(LEAGUES).find((k) => LEAGUES[k].path === espn);
+// Every team in a league, kept in the data folder for a week. This is what the settings page searches.
+async function teamsOf(k) {
+  return cached('teams:' + k, 86400, async () => {
+    const file = path.join(DATA, 'teams.json'); let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first time */ }
+    if (all[k] && Date.now() - all[k].t < 7 * 86400000) return all[k].list;
+    try {
+      const j = await getJson(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[k].path}/teams?limit=1000`);
+      const list = j.sports[0].leagues[0].teams.map(({ team: t }) => ({ id: String(t.id), name: t.displayName, short: t.shortDisplayName || t.displayName, loc: t.location || t.displayName, abbr: t.abbreviation || '', color: t.color ? '#' + t.color : null }));
+      try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first time */ }
+      all[k] = { t: Date.now(), list }; try { fs.writeFileSync(file, JSON.stringify(all)); } catch (e) { /* optional */ }
+      return list;
+    } catch (e) { if (all[k]) return all[k].list; throw e; }
+  });
+}
+// ESPN numbers a school differently in each sport (Florida State is 52 in football but 72 in baseball), so the
+// main team's id is looked up by the school's name for every sport it is followed in.
+async function mainTeam(espn) {
+  const k = keyOf(espn), id = String(CFG.sportsTeamId || ''); if (!k || !id) return id ? { id } : null;
+  let loc = null;
+  for (const h of ['cfb', 'cbb']) { const t = (await teamsOf(h)).find((x) => x.id === id); if (t) { loc = t.loc; break; } }
+  if (h52(k)) { const t = (await teamsOf(k)).find((x) => x.id === id); if (t) return t; }
+  return (loc && (await teamsOf(k)).find((x) => x.loc === loc)) || null;
+}
+const h52 = (k) => k === 'cfb' || k === 'cbb';
+// The teams on the Sports overview: chosen on the settings page, or the main team in each of its followed sports.
+async function follows() {
+  if (Array.isArray(CFG.follows)) return CFG.follows.filter((f) => f && LEAGUES[f.league] && f.id);
+  const out = [];
+  for (const f of CFG.sportsFollow || []) { const k = keyOf(f.espn || ESPN[f.name.toLowerCase()]); if (!k) continue; try { const t = await mainTeam(LEAGUES[k].path); if (t && t.name) out.push({ league: k, ...t }); } catch (e) { /* try again next time */ } }
+  return out;
+}
+const soccer = (k) => LEAGUES[k].path.startsWith('soccer');
+async function followSchedule(f, ttl) {
+  return cached(`fsch:${f.league}:${f.id}`, ttl, async () => {
+    const base = `https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[f.league].path}/teams/${encodeURIComponent(f.id)}/schedule`;
+    let j = await getJson(base); if (!(j.events || []).length) j = await getJson(base + '?seasontype=2');
+    if (soccer(f.league)) { try { const n = await getJson(base + '?fixture=true'), have = new Set((j.events || []).map((e) => e.id)); j = { ...j, events: [...(j.events || []), ...(n.events || []).filter((e) => !have.has(e.id))] }; } catch (e) { /* results only */ } }
+    return j;
+  });
+}
+const sumRaw = (k, id, ttl) => cached(`gs:${id}`, ttl, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[k].path}/summary?event=${encodeURIComponent(id)}`));
+// One card per followed team: the game on now, the last result and what is next.
+async function overview() {
+  const list = await follows(), hot = ((cache.get('overview') || {}).v || {}).live;
+  return cached('overview', hot ? 20 : 120, async () => {
+    const teams = await Promise.all(list.map(async (f) => {
+      const out = { league: f.league, leagueName: LEAGUES[f.league].name, sport: LEAGUES[f.league].path.split('/')[0], id: f.id, name: f.short || f.name, full: f.name, color: f.color };
+      try {
+        const now = Date.now(), any = (await followSchedule(f, 1800)).events || [];
+        const near = any.some((e) => Math.abs(Date.parse(e.date) - now) < 5 * 3600000 && e.competitions[0].status.type.state !== 'post');
+        const j = near ? await followSchedule(f, 45) : { ...(await followSchedule(f, 1800)) };
+        const evs = (j.events || []).map((e) => {
+          const c = e.competitions[0], us = c.competitors.find((x) => String(x.team.id) === String(f.id)), them = c.competitors.find((x) => x !== us); if (!us || !them) return null;
+          const pts = (x) => (x.score == null ? null : typeof x.score === 'object' ? x.score.displayValue : String(x.score)), rk = them.curatedRank && them.curatedRank.current;
+          return { id: e.id, t: Date.parse(e.date), tba: e.timeValid === false || c.timeValid === false, state: c.status.type.state, off: /POSTPONED|CANCELED|CANCELLED/.test(c.status.type.name || ''), detail: c.status.type.shortDetail, home: us.homeAway === 'home', neutral: !!c.neutralSite, us: pts(us), them: pts(them), won: us.winner === true ? true : them.winner === true ? false : null, opp: them.team.shortDisplayName || them.team.displayName, oppAbbr: them.team.abbreviation, oppColor: them.team.color ? '#' + them.team.color : null, rank: rk > 0 && rk < 26 ? rk : null, tv: (c.broadcasts || []).map((b) => (b.media && b.media.shortName) || (b.names || [])[0]).filter(Boolean).slice(0, 2).join(', ') };
+        }).filter((x) => x && !x.off).sort((a, b) => a.t - b.t);
+        out.record = (j.team && j.team.recordSummary) || ''; out.standing = (j.team && j.team.standingSummary) || '';
+        out.live = evs.find((x) => x.state === 'in') || null; out.last = evs.filter((x) => x.state === 'post').pop() || null; out.next = evs.find((x) => x.state === 'pre' && x.t > now - 3 * 3600000) || null;
+        if (out.live) { try { const h = (await sumRaw(f.league, out.live.id, 15)).header.competitions[0], u = h.competitors.find((x) => String(x.team.id) === String(f.id)), o = h.competitors.find((x) => x !== u); Object.assign(out.live, { us: u.score, them: o.score, detail: h.status.type.shortDetail || out.live.detail }); } catch (e) { /* the schedule's own score stands */ } }
+      } catch (e) { out.error = String(e.message || e); }
+      return out;
+    }));
+    return { time: new Date().toISOString(), live: teams.some((t) => t.live), teams };
+  });
+}
+// Everything ESPN has on a game: every team stat and every player's line. The games on now if there are any,
+// otherwise the main team's latest (or the latest of anyone followed).
+async function gameDeep(onlyLeague) {
+  const o = await overview(), main = new Set(); for (const k of ['cfb', 'cbb', 'wcbb', 'cbase', 'csoft', 'wsoc', 'msoc', 'vball']) { try { const m = await mainTeam(LEAGUES[k].path); if (m) main.add(k + m.id); } catch (e) { /* skip */ } }
+  const T = o.teams.filter((t) => !onlyLeague || t.league === onlyLeague), isMain = (t) => main.has(t.league + t.id);
+  let pick = T.filter((t) => t.live).sort((a, b) => isMain(b) - isMain(a)).slice(0, 4).map((t) => ({ t, g: t.live }));
+  if (!pick.length) pick = T.filter((t) => t.last).sort((a, b) => isMain(b) - isMain(a) || b.last.t - a.last.t).slice(0, 1).map((t) => ({ t, g: t.last }));
+  const games = [];
+  for (const { t, g } of pick) {
+    try {
+      const j = await sumRaw(t.league, g.id, g.state === 'in' ? 15 : 3600), x = summarize(j, t.leagueName, LEAGUES[t.league].path, t.id), H = j.header.competitions[0].competitors, themId = String(H.find((c) => String(c.team.id) !== String(t.id)).team.id);
+      const st = (id) => (((j.boxscore || {}).teams || []).find((b) => String(b.team.id) === String(id)) || {}).statistics || [], flat = (a) => a.flatMap((q) => (q.stats ? q.stats.map((r) => ({ label: r.displayName || r.label, displayValue: r.displayValue })) : [q]));
+      const them = new Map(flat(st(themId)).map((q) => [q.label, q.displayValue]));
+      const all = flat(st(t.id)).filter((q) => q.label && q.displayValue != null).map((q) => ({ label: q.label, us: q.displayValue, them: them.get(q.label) ?? '–' }));
+      const box = (id) => ((((j.boxscore || {}).players || []).find((b) => String(b.team.id) === String(id)) || {}).statistics || []).map((c) => ({ name: c.name || c.type || '', labels: c.labels || c.names || [], rows: (c.athletes || []).filter((a) => (a.stats || []).length && !a.didNotPlay).map((a) => ({ n: a.athlete.displayName || a.athlete.shortName, s: a.stats, st: !!a.starter })), totals: c.totals || null })).filter((c) => c.rows.length);
+      games.push({ ...x, league: t.league, kind: t.sport, all, players: { us: box(t.id), them: box(themId) } });
+    } catch (e) { games.push({ error: String(e.message || e) }); }
+  }
+  return { time: new Date().toISOString(), games };
+}
+const scoreTtl = {};
+async function scores(lg) {
+  return cached('scores:' + lg, scoreTtl[lg] || 300, async () => {
+    const { path: p, q } = LEAGUES[lg], j = await getJson(`https://site.api.espn.com/apis/site/v2/sports/${p}/scoreboard${q ? '?' + q : ''}`);
+    let games = (j.events || []).map((e) => {
+      const c = e.competitions[0], s = c.status || e.status, side = (h) => { const t = c.competitors.find((x) => x.homeAway === h) || {}, tm = t.team || {}, rk = t.curatedRank && t.curatedRank.current;
+        return { id: String(tm.id), abbr: tm.abbreviation, name: tm.shortDisplayName || tm.displayName, color: tm.color ? '#' + tm.color : null, score: t.score, rank: rk > 0 && rk < 26 ? rk : null, record: ((t.records || [])[0] || {}).summary || '', won: !!t.winner }; };
+      const sit = c.situation || {};
+      return { id: e.id, t: Date.parse(e.date), state: s.type.state, detail: s.type.shortDetail, away: side('away'), home: side('home'), tv: (c.broadcasts || []).flatMap((b) => b.names).slice(0, 2).join(', '), note: ((c.notes || [])[0] || {}).headline || '', down: sit.shortDownDistanceText ? sit.shortDownDistanceText + (sit.possessionText ? ' at ' + sit.possessionText : '') : '', ball: sit.possession ? String(sit.possession) : null, redZone: !!sit.isRedZone };
+    });
+    const mine = new Set((await follows()).filter((f) => f.league === lg).map((f) => String(f.id))), isMine = (g) => mine.has(g.home.id) || mine.has(g.away.id), now = Date.now();
+    for (const g of games) g.mine = isMine(g);
+    if (lg === 'cbb' || lg === 'wcbb') { const top = games.filter((g) => isMine(g) || g.home.rank || g.away.rank); if (top.length) games = top; }
+    games = games.filter((g) => g.state !== 'post' || now - g.t < 40 * 3600000);
+    const order = { in: 0, pre: 1, post: 2 };
+    games.sort((a, b) => order[a.state] - order[b.state] || isMine(b) - isMine(a) || (a.state === 'post' ? b.t - a.t : a.t - b.t));
+    scoreTtl[lg] = games.some((g) => g.state === 'in') ? 25 : 300;
+    return { league: lg, games };
+  });
+}
+
 async function elsewhere() {
   const fixed = CFG.elsewhere || [];
   let tr = []; try { tr = await trips(); } catch (e) { /* the fixed places still show */ }
@@ -708,11 +882,12 @@ function parseCalendar(xml) {
   return { school: chan, homeCity: city, games: games.sort((a, b) => a.when - b.when) };
 }
 async function liveScore(espnPath) {
-  const j = await getJson(`https://site.api.espn.com/apis/site/v2/sports/${espnPath}/teams/${CFG.sportsTeamId}/schedule`);
+  const me = await mainTeam(espnPath); if (!me) return null;
+  const j = await getJson(`https://site.api.espn.com/apis/site/v2/sports/${espnPath}/teams/${me.id}/schedule`);
   for (const ev of j.events || []) {
     const c = ev.competitions && ev.competitions[0], st = c && c.status && c.status.type;
     if (!st || st.state !== 'in') continue;
-    const us = c.competitors.find((x) => String(x.team.id) === String(CFG.sportsTeamId)), them = c.competitors.find((x) => x !== us);
+    const us = c.competitors.find((x) => String(x.team.id) === String(me.id)), them = c.competitors.find((x) => x !== us);
     const sc = (x) => (x && x.score && (x.score.displayValue ?? x.score.value)) ?? (x && x.score) ?? null;
     return { us: sc(us), them: sc(them), detail: st.shortDetail || st.detail || 'In progress' };
   }
@@ -728,8 +903,8 @@ const STAT_PICK = {
   soccer: ['Shots', 'On Goal', 'Possession', 'Corner Kicks', 'Saves'],
   volleyball: ['Kills', 'Aces', 'Blocks', 'Digs', 'Hitting %'],
 };
-function summarize(j, sportName, espnPath) {
-  const c = j.header.competitions[0], st = c.status.type, id = String(CFG.sportsTeamId);
+function summarize(j, sportName, espnPath, teamId) {
+  const c = j.header.competitions[0], st = c.status.type, id = String(teamId || CFG.sportsTeamId);
   const usC = c.competitors.find((x) => String(x.team.id) === id) || c.competitors[0], themC = c.competitors.find((x) => x !== usC);
   const side = (x) => ({ abbr: x.team.abbreviation, name: x.team.shortDisplayName || x.team.displayName, score: x.score ?? null, color: x.team.color ? '#' + x.team.color : null,
     record: (x.record || []).map((r) => r.summary || r.displayValue)[0] || null, periods: (x.linescores || []).map((l) => l.displayValue ?? l.value) });
@@ -758,6 +933,12 @@ function summarize(j, sportName, espnPath) {
       let last = 0; xs = wps.map((w) => (last = w.per != null && w.clk != null ? (start.get(w.per) + len.get(w.per) - w.clk) / acc : last));
       wpPeriods = pers.slice(1).map((n) => +(start.get(n) / acc).toFixed(4));
     } else xs = wps.map((w, i) => i / (wps.length - 1));
+    // ESPN sometimes lists a few plays out of order: keep the longest run that only moves forward in time, so the line never doubles back
+    { const n = xs.length, best = new Array(n).fill(1), prev = new Array(n).fill(-1); let e = 0;
+      for (let i = 0; i < n; i++) { for (let k = 0; k < i; k++) if (xs[k] <= xs[i] + 1e-9 && best[k] + 1 > best[i]) { best[i] = best[k] + 1; prev[i] = k; } if (best[i] >= best[e]) e = i; }
+      const keep = new Set(); for (let i = e; i >= 0; i = prev[i]) keep.add(i);
+      for (let i = n - 1; i >= 0; i--) if (!keep.has(i)) { xs.splice(i, 1); wps.splice(i, 1); } }
+    if (st.completed && +usC.score !== +themC.score) { const w = +usC.score > +themC.score ? 1 : 0; if (wps[wps.length - 1].pct !== w) { wps.push({ pct: w }); xs.push(1); } } // a finished game ends at its result
     const step = Math.max(1, Math.ceil(wps.length / 240)); wpSeries = [];
     for (let i = 0; i < wps.length; i += step) wpSeries.push([+xs[i].toFixed(4), Math.round(wps[i].pct * 1000) / 10]);
     const L = wps.length - 1; if ((L % step) !== 0) wpSeries.push([+xs[L].toFixed(4), Math.round(wps[L].pct * 1000) / 10]);
@@ -767,7 +948,7 @@ function summarize(j, sportName, espnPath) {
     us: side(usC), them: side(themC), home: usHome, neutral: !!c.neutralSite, venue: (j.gameInfo && j.gameInfo.venue && j.gameInfo.venue.fullName) || null,
     leaders: { us: lead(usC.team.id), them: lead(themC.team.id) },
     stats: labels.map((l) => ({ label: l, us: su.get(l) ?? '–', them: sh.get(l) ?? '–' })),
-    winPct: wp ? Math.round(100 * (usHome ? wp.homeWinPercentage : 1 - wp.homeWinPercentage - (wp.tiePercentage || 0))) : null,
+    winPct: wpSeries ? Math.round(wpSeries[wpSeries.length - 1][1]) : wp ? Math.round(100 * (usHome ? wp.homeWinPercentage : 1 - wp.homeWinPercentage - (wp.tiePercentage || 0))) : null,
     wpSeries, wpPeriods,
     situation: (j.situation && (j.situation.downDistanceText || j.situation.shortDownDistanceText)) || null,
   };
@@ -775,7 +956,8 @@ function summarize(j, sportName, espnPath) {
 // A team's ESPN schedule. Out of season the default can point at an empty postseason, so fall back to the regular season.
 async function teamSchedule(espn, ttl) {
   return cached(`sch:${espn}`, ttl, async () => {
-    const base = `https://site.api.espn.com/apis/site/v2/sports/${espn}/teams/${CFG.sportsTeamId}/schedule`;
+    const me = await mainTeam(espn); if (!me) return { events: [] };
+    const base = `https://site.api.espn.com/apis/site/v2/sports/${espn}/teams/${me.id}/schedule`;
     const j = await getJson(base);
     if ((j.events || []).length) return j;
     return getJson(base + '?seasontype=2');
@@ -797,7 +979,7 @@ async function games() {
         }
       } catch (e) { /* that sport has no ESPN schedule */ }
     }));
-    const sum = async ({ f, ev }, ttl) => summarize(await cached(`gs:${ev.id}`, ttl, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${f.espn}/summary?event=${ev.id}`)), f.name, f.espn);
+    const sum = async ({ f, ev }, ttl) => summarize(await cached(`gs:${ev.id}`, ttl, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${f.espn}/summary?event=${ev.id}`)), f.name, f.espn, ((await mainTeam(f.espn)) || {}).id);
     done.sort((a, b) => Date.parse(b.ev.date) - Date.parse(a.ev.date));
     const out = { live: [], last: null, time: new Date().toISOString() };
     for (const g of live) { try { out.live.push(await sum(g, 15)); } catch (e) { /* summary not ready */ } }
@@ -946,6 +1128,8 @@ async function imageFrom(key, sources) {
   throw new Error('no radar source answered: ' + fails.join(', '));
 }
 const IMAGES = {
+  'base-region': { ttl: 30 * 86400, url: () => esriRegion('Canvas/World_Dark_Gray_Base') },
+  'lines-region': { ttl: 30 * 86400, url: () => esriRegion('Reference/World_Boundaries_and_Places') },
   // Lighter bases for the METARs map, a little taller than the 800-px plot so they fill the whole 880-px panel.
   // chart: Esri World Physical (pale relief and water, close to a sectional's palette). The FAA sectional mosaic was
   // tried and left out: at national scale it is cluttered, has white gaps over water, and does not line up.
@@ -1018,7 +1202,7 @@ function demo(name) {
 }
 
 // ---------- web server ----------
-const FEEDS = { imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips };
+const FEEDS = { imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
@@ -1104,6 +1288,105 @@ function screensOn() {
   return on.filter((id) => id === 'home' || ss[id] !== 0);
 }
 
+// ---------- the settings page ----------
+// It can change settings and shows which keys are saved, so it only answers people Home Assistant has already signed in:
+// requests that come through the add-on's sidebar panel, which reach us from the Supervisor's own address. The plain
+// port the TV uses has no sign-in, so it never gets settings. Run outside Home Assistant, only this same computer does.
+let REV = Date.now();
+function trusted(req) {
+  const from = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if (ADDON) return from === '172.30.32.2';
+  return (from === '127.0.0.1' || from === '::1') && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '');
+}
+const maskCal = (c) => (/^https?:|^webcal:/.test(c) ? { saved: crypto.createHash('sha256').update(c).digest('hex').slice(0, 16), label: 'Private calendar link (' + (c.match(/^\w+:\/\/([^/]+)/) || [])[1] + ')' } : { id: c, label: c });
+function settingsNow() {
+  const W = CFG.weatherlink || {};
+  return { home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', sports: CFG.sportsShortName || 'Sports' }),
+    weatherlink: { stationId: W.stationId || '', hasKey: !!W.apiKey, hasSecret: !!W.apiSecret }, climateStation: CFG.climateStation || '',
+    adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0 },
+    tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge } : null,
+    elsewhere: CFG.elsewhere || [], worldClock: CFG.worldClock || [], calendars: (CFG.calendars || []).map(maskCal), boards: BOARDS(), leagues: Object.entries(LEAGUES).map(([k, v]) => [k, v.name]),
+    sportsFeed: CFG.sportsFeed || '', sportsShortName: CFG.sportsShortName || '', sportsColor: CFG.sportsColor || '', sportsHomeCity: CFG.sportsHomeCity || '', sportsTeamName: CFG.sportsTeamName || '', sportsTeamId: CFG.sportsTeamId || '', sportsFollow: (CFG.sportsFollow || []).map((f) => f.name),
+    addon: ADDON, changed: Object.keys(readMine()), setupError: SETUP.error || null };
+}
+// Checks what the page sent and keeps only what is understood. Throws a plain sentence when something is wrong.
+function cleanSettings(o) {
+  const out = {}, bad = (m) => { throw new Error(m); };
+  const S = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : bad('Unexpected value')), N = (v, lo, hi, what) => (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi ? v : bad(`${what} must be between ${lo} and ${hi}`));
+  const U = (v, what) => { v = S(v, 600); if (v && !/^https?:\/\/[^\s]+$/i.test(v)) bad(what + ' must start with http:// or https://'); return v; }, A = (v, max = 60) => (Array.isArray(v) && v.length <= max ? v : bad('Too many entries'));
+  if (o.home) out.home = { name: S(o.home.name || ''), lat: N(o.home.lat, -90, 90, 'Latitude'), lon: N(o.home.lon, -180, 180, 'Longitude'), station: S(o.home.station || '', 5).toUpperCase() };
+  if ('rotateSeconds' in o) out.rotateSeconds = N(o.rotateSeconds, 5, 900, 'Seconds per page');
+  if ('metarMap' in o) out.metarMap = o.metarMap === 'satellite' ? 'satellite' : 'chart';
+  if (o.screenSeconds) { out.screenSeconds = {}; for (const [k, v] of Object.entries(o.screenSeconds)) if (Object.values(SCREEN_KEY).includes(k)) out.screenSeconds[k] = N(v, 0, 900, 'Seconds for a page'); }
+  if (o.weatherlink) { const w = o.weatherlink; out.weatherlink = { stationId: S(w.stationId || '') }; if (w.apiKey) out.weatherlink.apiKey = S(w.apiKey); if (w.apiSecret) out.weatherlink.apiSecret = S(w.apiSecret); if (w.forget) Object.assign(out.weatherlink, { apiKey: '', apiSecret: '' }); }
+  if ('climateStation' in o) out.climateStation = S(o.climateStation, 8).toUpperCase();
+  if (o.adsb) { out.adsb = { url: U(o.adsb.url || '', 'The receiver address'), ringMiles: N(o.adsb.ringMiles, 2, 50, 'The alert ring'), alertSeconds: N(o.adsb.alertSeconds, 0, 300, 'Alert seconds') }; if (o.adsb.network === false) out.adsb.networks = []; else out.adsb.networks = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8')).adsb.networks; }
+  if (o.tideStations) out.tideStations = A(o.tideStations).map((t) => (/^[A-Z0-9]{5,9}$/i.test(t.id) ? { id: String(t.id), ...(t.name ? { name: S(t.name, 40) } : {}), ...(isFinite(t.lat) && isFinite(t.lon) && t.lat != null ? { lat: +t.lat, lon: +t.lon } : {}) } : bad('That is not a tide station')));
+  if ('homeTideStation' in o) out.homeTideStation = S(o.homeTideStation || '', 10);
+  if ('lake' in o) out.lake = o.lake && o.lake.gauge ? { name: S(o.lake.name || '') || S(o.lake.gauge).toUpperCase(), gauge: /^[A-Z0-9]{4,8}$/i.test(o.lake.gauge) ? o.lake.gauge.toUpperCase() : bad('A lake gauge looks like PTTP1') } : null;
+  if (o.elsewhere) out.elsewhere = A(o.elsewhere, 12).map((p) => ({ name: S(p.name), lat: N(p.lat, -90, 90, 'Latitude'), lon: N(p.lon, -180, 180, 'Longitude') }));
+  if (o.worldClock) out.worldClock = A(o.worldClock, 6).map((z) => { try { new Date().toLocaleString('en-US', { timeZone: z.tz }); } catch (e) { bad(`${z.tz} is not a time zone`); } return { name: S(z.name, 30), tz: S(z.tz, 60) }; });
+  if (o.calendars) { const old = new Map((CFG.calendars || []).map((c) => [maskCal(c).saved, c])); out.calendars = A(o.calendars, 20).map((c) => (c.saved ? old.get(c.saved) || bad('That calendar link is no longer saved') : /^calendar\.[a-z0-9_]+$/.test(c.id || '') ? c.id : /^(https?|webcal):\/\/\S+$/i.test(c.id || '') ? S(c.id, 600) : bad('A calendar is either calendar.something or a link'))); }
+  if (o.follows) out.follows = A(o.follows, 30).map((f) => (LEAGUES[f.league] && /^\d+$/.test(f.id) ? { league: f.league, id: String(f.id), name: S(f.name), short: S(f.short || f.name), abbr: S(f.abbr || '', 8), color: /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : null } : bad('That team is not in the list')));
+  if (o.boards) out.boards = A(o.boards, 20).filter((k) => LEAGUES[k]);
+  if ('sportsFeed' in o) out.sportsFeed = U(o.sportsFeed, 'The calendar address');
+  for (const k of ['sportsShortName', 'sportsHomeCity', 'sportsTeamName']) if (k in o) out[k] = S(o[k], 60);
+  if ('sportsTeamId' in o) out.sportsTeamId = /^\d*$/.test(o.sportsTeamId) ? o.sportsTeamId : bad('The team id is a number');
+  if ('sportsColor' in o) out.sportsColor = !o.sportsColor || /^#[0-9a-f]{6}$/i.test(o.sportsColor) ? o.sportsColor : bad('A color looks like #782f40');
+  if (o.sportsFollow) out.sportsFollow = A(o.sportsFollow, 20).map((n) => ({ name: S(n, 40) })).filter((x) => x.name);
+  return out;
+}
+async function applySettings(mine) {
+  const before = { clim: CFG.climateStation, st: (CFG.weatherlink || {}).stationId };
+  fs.writeFileSync(MINE + '.tmp', JSON.stringify(mine, null, 2), { mode: 0o600 }); fs.renameSync(MINE + '.tmp', MINE);
+  loadSettings(); cache.clear(); SETUP.done = false; SETUP.error = null;
+  await setupLoop();
+  if (CFG.climateStation !== before.clim) { try { fs.unlinkSync(CLIM); } catch (e) { /* not built yet */ } cache.delete('climate'); }
+  if (before.st && (CFG.weatherlink || {}).stationId !== before.st) { try { fs.renameSync(WXH, WXH.replace('.json', `-${before.st}.json`)); } catch (e) { /* none kept */ } }
+  REV = Date.now(); // every open board notices and reloads itself
+}
+async function settingsApi(name, url, req, send) {
+  if (!trusted(req)) return send(403, JSON.stringify({ error: 'Open settings from Big Board in the Home Assistant sidebar.' }));
+  const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 60);
+  try {
+    if (name === 'settings/teams') { // every league at once; the best matches first
+      if (q.length < 2) return send(200, '[]');
+      const words = q.split(/\s+/), only = url.searchParams.get('league'), sets = await Promise.all(Object.keys(LEAGUES).filter((k) => !only || k === only).map(async (k) => { try { return (await teamsOf(k)).map((t) => ({ league: k, leagueName: LEAGUES[k].name, ...t })); } catch (e) { return []; } }));
+      const score = (t) => { const n = t.name.toLowerCase(), l = t.loc.toLowerCase(), a = t.abbr.toLowerCase(); if (!words.every((w) => (' ' + n + ' ' + a).includes(' ' + w) || (' ' + t.leagueName.toLowerCase()).includes(' ' + w))) return null; return (l === q || n === q ? 100 : 0) + (a === q ? 60 : 0) + (n.startsWith(q) ? 40 : 0) + (/^(nfl|nba|mlb|nhl)$/.test(t.league) ? 20 : /^c(fb|bb)$/.test(t.league) ? 5 : 0) - n.length / 10; };
+      return send(200, JSON.stringify(sets.flat().map((t) => [score(t), t]).filter((x) => x[0] !== null).sort((a, b) => b[0] - a[0]).slice(0, 40).map((x) => x[1])));
+    }
+    if (name === 'settings/places') {
+      if (q.length < 2) return send(200, '[]');
+      const [city, st] = q.split(',').map((x) => x.trim()), j = await getJson(`https://geocoding-api.open-meteo.com/v1/search?count=30&countryCode=US&name=${encodeURIComponent(city)}`);
+      const r = (j.results || []).filter((p) => /^PPL|^PRK|^LK|^MT|^AIRP/.test(p.feature_code || '')).map((p) => ({ name: `${p.name}, ${ST[p.admin1] || p.admin1 || ''}`, county: p.admin2 || '', lat: +p.latitude.toFixed(4), lon: +p.longitude.toFixed(4) }));
+      return send(200, JSON.stringify(r.filter((p) => !st || p.name.toLowerCase().includes(', ' + st) || Object.entries(ST).some(([n, a]) => n.toLowerCase().startsWith(st) && p.name.endsWith(a))).slice(0, 10)));
+    }
+    if (name === 'settings/tides') {
+      const all = await cached('tidelist', 86400, async () => (await getJson('https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions')).stations.map((x) => ({ id: x.id, name: x.name, state: x.state, lat: x.lat, lon: x.lng })));
+      const H = CFG.home, r = all.filter((x) => !q || q.split(/[\s,]+/).every((w) => (' ' + x.name + ' ' + x.state + ' ' + x.id).toLowerCase().includes(w))).map((x) => ({ ...x, miles: H.lat == null ? null : Math.round(milesAndBearing(H.lat, H.lon, x.lat, x.lon).miles) })).sort((a, b) => a.miles - b.miles);
+      return send(200, JSON.stringify(r.slice(0, 25).map((x) => ({ ...x, name: shortTide(x.name), full: x.name }))));
+    }
+    if (name === 'settings/calendars') {
+      if (!process.env.SUPERVISOR_TOKEN) return send(200, '[]');
+      const j = await getJson('http://supervisor/core/api/calendars', { Authorization: 'Bearer ' + process.env.SUPERVISOR_TOKEN });
+      return send(200, JSON.stringify(j.map((c) => ({ id: c.entity_id, label: c.name }))));
+    }
+    if (name === 'settings' && req.method === 'GET') return send(200, JSON.stringify({ ...settingsNow(), follows: await follows().catch(() => []) }));
+    if (name === 'settings' && (req.method === 'POST' || req.method === 'DELETE')) {
+      // the header below can't be sent by another website without permission, which is what stops one from changing settings
+      if (req.headers['x-big-board'] !== '1') return send(403, JSON.stringify({ error: 'Not allowed' }));
+      if (req.method === 'DELETE') { await applySettings({}); return send(200, JSON.stringify({ ok: true, setupError: SETUP.error || null })); }
+      let body = ''; for await (const ch of req) { body += ch; if (body.length > 200000) return send(413, JSON.stringify({ error: 'Too much at once' })); }
+      const clean = cleanSettings(JSON.parse(body)), mine = readMine();
+      for (const [k, v] of Object.entries(clean)) mine[k] = k === 'weatherlink' ? { ...(mine.weatherlink || {}), ...v } : v;
+      await applySettings(mine);
+      return send(200, JSON.stringify({ ok: true, setupError: SETUP.error || null }));
+    }
+    return send(404, JSON.stringify({ error: 'no such setting' }));
+  } catch (e) { return send(400, JSON.stringify({ error: String(e.message || e) })); }
+}
+const ST = Object.fromEntries('Alabama AL,Alaska AK,Arizona AZ,Arkansas AR,California CA,Colorado CO,Connecticut CT,Delaware DE,District of Columbia DC,Florida FL,Georgia GA,Hawaii HI,Idaho ID,Illinois IL,Indiana IN,Iowa IA,Kansas KS,Kentucky KY,Louisiana LA,Maine ME,Maryland MD,Massachusetts MA,Michigan MI,Minnesota MN,Mississippi MS,Missouri MO,Montana MT,Nebraska NE,Nevada NV,New Hampshire NH,New Jersey NJ,New Mexico NM,New York NY,North Carolina NC,North Dakota ND,Ohio OH,Oklahoma OK,Oregon OR,Pennsylvania PA,Puerto Rico PR,Rhode Island RI,South Carolina SC,South Dakota SD,Tennessee TN,Texas TX,Utah UT,Vermont VT,Virginia VA,Washington WA,West Virginia WV,Wisconsin WI,Wyoming WY'.split(',').map((x) => [x.slice(0, -3), x.slice(-2)]));
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type || 'application/json', 'Cache-Control': 'no-store' }); res.end(body); };
@@ -1111,7 +1394,10 @@ http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) {
       const name = url.pathname.slice(5);
       if (name === 'route') { const q = new URL(req.url, 'http://x').searchParams; return send(200, JSON.stringify(await route(q.get('cs'), +q.get('lat'), +q.get('lon')))); }
-      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
+      if (name === 'rev') return send(200, JSON.stringify({ rev: REV }));
+      if (name === 'game' && LEAGUES[url.searchParams.get('league')]) { try { return send(200, JSON.stringify(await gameDeep(url.searchParams.get('league')))); } catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); } }
+      if (name.startsWith('settings')) return settingsApi(name, url, req, send);
+      if (name === 'config') return send(200, JSON.stringify({ home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: !!((Array.isArray(CFG.follows) ? CFG.follows.length : (CFG.sportsTeamId && (CFG.sportsFollow || []).length))), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = name === 'lake' && !CFG.lake ? null : demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
@@ -1120,6 +1406,16 @@ http.createServer(async (req, res) => {
       catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); }
     }
     if (url.pathname.startsWith('/img/')) {
+      if (url.pathname === '/img/radar-loop') { // one frame of the close-up radar loop, by its time (UTC, on a 5-minute mark)
+        const t = url.searchParams.get('t') || '', at = Date.parse(t + ':00Z');
+        if (!/^\d{4}-\d\d-\d\dT\d\d:\d[05]$/.test(t) || !(Date.now() - at < 3 * 3600000 && at <= Date.now())) return send(404, 'no such frame', 'text/plain');
+        for (const k of cache.keys()) if (k.startsWith('loop:') && Date.now() - Date.parse(k.slice(5) + ':00Z') > 3 * 3600000) cache.delete(k);
+        try {
+          const v = await cached('loop:' + t, 3 * 3600, () => getBuf(`https://mesonet.agron.iastate.edu/cgi-bin/wms/nexrad/n0q-t.cgi?${wms(regionBox(), 1480, 880)}&LAYERS=nexrad-n0q-wmst&FORMAT=image/png&TRANSPARENT=TRUE&TIME=${t}:00Z`));
+          if (!/^image\//.test(v.type)) { cache.delete('loop:' + t); throw new Error('no picture'); }
+          res.writeHead(200, { 'Content-Type': v.type, 'Cache-Control': 'max-age=7200' }); return res.end(v.buf);
+        } catch (e) { return send(502, String(e.message || e), 'text/plain'); }
+      }
       const im = IMAGES[url.pathname.slice(5)];
       if (!im) return send(404, 'no such image', 'text/plain');
       if (!SETUP.done && !DEMO) return send(503, 'starting up', 'text/plain');
@@ -1134,8 +1430,11 @@ http.createServer(async (req, res) => {
     if (!file.startsWith(PUB)) return send(403, 'no', 'text/plain');
     fs.readFile(file, (err, data) => err ? send(404, 'not found', 'text/plain') : send(200, data, TYPES[path.extname(file)] || 'application/octet-stream'));
   } catch (e) { send(500, JSON.stringify({ error: String(e.message || e) })); }
-}).listen(CFG.port, () => console.log(`Big Board running at http://localhost:${CFG.port}${DEMO ? '  (sample data)' : ''}`));
-(async function setupLoop() {
-  try { await resolveSetup(); }
-  catch (e) { SETUP.error = String(e.message || e); console.log('Setup not finished, trying again in 10 minutes: ' + SETUP.error); setTimeout(setupLoop, 600000); }
-})();
+}).listen(+process.env.PORT || CFG.port, () => console.log(`Big Board running at http://localhost:${+process.env.PORT || CFG.port}${DEMO ? '  (sample data)' : ''}`));
+let setupTimer = null;
+async function setupLoop() {
+  clearTimeout(setupTimer);
+  try { await resolveSetup(); SETUP.error = null; }
+  catch (e) { SETUP.error = String(e.message || e); console.log('Setup not finished, trying again in 10 minutes: ' + SETUP.error); setupTimer = setTimeout(setupLoop, 600000); }
+}
+setupLoop();

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Big Board settings</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600&display=swap">
+<style>
+:root{--bg:#0a0e13;--tile:#131a23;--in:#0d131b;--line:#263241;--ink:#eef2f6;--mut:#9aa7b5;--acc:#f5b942;--bad:#ff7a6b;--good:#3ecf6e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Barlow,system-ui,sans-serif;padding-bottom:110px}
+.wrap{max-width:1060px;margin:0 auto;padding:0 18px;display:grid;grid-template-columns:190px minmax(0,1fr);gap:36px}
+header{max-width:1060px;margin:0 auto;padding:26px 18px 18px;display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+h1{font:600 34px/1 'Barlow Condensed',sans-serif;margin:0}
+a{color:var(--acc)}
+nav{position:sticky;top:18px;align-self:start;display:flex;flex-direction:column;gap:2px}
+nav a{color:var(--mut);text-decoration:none;padding:8px 12px;border-radius:8px}
+nav a:hover{color:var(--ink);background:var(--tile)}
+section{padding-bottom:34px;scroll-margin-top:14px}
+h2{font:600 26px/1.1 'Barlow Condensed',sans-serif;margin:0 0 4px}
+h3{font-size:17px;font-weight:600;margin:24px 0 8px}
+p{margin:0 0 12px;color:var(--mut)}
+.box{background:var(--tile);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:12px}
+label{display:block;margin:0 0 14px}
+label>span,.l{display:block;font-weight:500;margin-bottom:5px}
+label small{display:block;color:var(--mut);font-size:14.5px;margin-top:5px}
+input[type=text],input[type=number],input[type=password],input[type=url],select{width:100%;font:inherit;color:var(--ink);background:var(--in);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:46px}
+input[type=number]{max-width:130px}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+button{font:inherit;font-weight:500;color:var(--ink);background:#202b39;border:1px solid var(--line);border-radius:8px;padding:9px 16px;min-height:44px;cursor:pointer}
+button:hover{background:#2a3849}
+button:disabled{opacity:.4;cursor:default}
+button.go{background:var(--acc);border-color:var(--acc);color:#14181e;font-weight:600}
+button.x{background:none;border:0;color:var(--mut);padding:6px 10px;font-size:15px}
+button.x:hover{color:var(--bad)}
+.item{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item .t{flex:1;min-width:0}.item .t small{display:block;color:var(--mut);font-size:14.5px}
+.dot{width:8px;height:34px;border-radius:3px;flex:none;background:#556;box-shadow:0 0 0 1px rgba(255,255,255,.18)}
+.find{position:relative;margin-top:10px}
+.res{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;background:#1a2431;border:1px solid var(--line);border-radius:10px;max-height:340px;overflow:auto;box-shadow:0 16px 40px rgba(0,0,0,.5)}
+.res button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-radius:0;border-bottom:1px solid var(--line);padding:9px 14px}
+.res button:hover,.res button.at{background:#263446}
+.res small{color:var(--mut);display:block;font-size:14.5px}
+.res div{padding:12px 14px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{margin:0}
+.chips input{position:absolute;opacity:0}
+.chips span{margin:0;display:block;padding:9px 15px;border:1px solid var(--line);border-radius:8px;cursor:pointer;color:var(--mut);background:var(--in)}
+.chips input:checked+span{background:var(--acc);border-color:var(--acc);color:#14181e;font-weight:600}
+.chips input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
+.pg{display:grid;grid-template-columns:auto 1fr 104px;gap:12px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.pg:last-child{border-bottom:0}
+input[type=checkbox].c{width:22px;height:22px;accent-color:var(--acc)}
+.save{position:fixed;left:0;right:0;bottom:0;background:#101821;border-top:1px solid var(--line);padding:14px 18px calc(14px + env(safe-area-inset-bottom))}
+.save>div{max-width:1024px;margin:0 auto;display:flex;align-items:center;gap:16px;justify-content:space-between}
+.save .m{min-width:0}.save .m.bad{color:var(--bad)}.save .m.good{color:var(--good)}
+details{margin-top:14px}summary{cursor:pointer;color:var(--mut);padding:6px 0}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr);gap:0}nav{display:flex;flex-direction:row;overflow-x:auto;position:static;margin:0 -18px 18px;padding:0 18px 4px}nav a{white-space:nowrap;background:var(--tile);margin-right:4px}.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>Big Board settings</h1><a href="./">Open the board</a></header>
+<div class="wrap" id="app"><p>Loading…</p></div>
+<div class="save" id="bar" hidden><div><span class="m" id="msg" role="status">No changes yet</span><button class="go" id="save" disabled>Save</button></div></div>
+<datalist id="zones"></datalist>
+<script>
+const $ = (id) => document.getElementById(id), esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let D = null; const dirty = new Set();
+const touch = (...k) => { k.forEach((x) => dirty.add(x)); $('save').disabled = false; $('msg').className = 'm'; $('msg').textContent = 'Not saved yet'; };
+const get = async (u) => { const r = await fetch(u), j = await r.json(); if (!r.ok) throw new Error(j.error || 'The board is not answering'); return j; };
+
+const SECTIONS = [['teams', 'Teams'], ['pages', 'Pages'], ['home', 'Home'], ['station', 'Weather station'], ['water', 'Lake and tides'], ['places', 'Places and clocks'], ['trips', 'Calendars'], ['planes', 'Planes']];
+function draw() {
+  const f = (k, label, v, o = {}) => `<label><span>${label}</span><input type="${o.type || 'text'}" data-k="${k}" value="${esc(v)}" ${o.attr || ''} autocomplete="off">${o.note ? `<small>${o.note}</small>` : ''}</label>`;
+  $('app').innerHTML = `<nav aria-label="Sections">${SECTIONS.map(([id, n]) => `<a href="#${id}">${n}</a>`).join('')}</nav><main>
+  <section id="teams"><h2>Teams</h2><p>Each one gets a card on the Sports overview. Search any pro or college team.</p>
+    <div class="box"><div id="follows"></div><div class="find"><input type="text" id="tq" placeholder="Search teams, like Florida or Jaguars" aria-label="Search teams" autocomplete="off"><div class="res" id="tr" hidden></div></div></div>
+    <h3>Scoreboards</h3><p>Leagues that get their own page on the Sports channel. A league with no games is skipped.</p><div class="chips" id="boards">${D.leagues.map(([k, n]) => `<label><input type="checkbox" value="${k}" ${D.boards.includes(k) ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div>
+    <details><summary>Team page and score ticker</summary><div class="box">
+      ${f('sportsShortName', 'Name in the menu', D.sportsShortName)}${f('sportsFeed', 'Schedule address (RSS)', D.sportsFeed, { type: 'url', note: 'From the calendar page of your school\'s athletics site.' })}
+      <div class="find" style="margin:0 0 14px"><span class="l">Team for the ticker</span><input type="text" id="mq" value="${esc(D.sportsTeamName)}" autocomplete="off"><div class="res" id="mr" hidden></div></div>
+      ${f('sportsFollow', 'Sports to highlight', D.sportsFollow.join(', '), { note: 'As the schedule names them, separated by commas.' })}<div class="two">${f('sportsHomeCity', 'Home city', D.sportsHomeCity)}<label><span>Team color</span><input type="color" data-k="sportsColor" value="${esc(D.sportsColor || '#2f4a6d')}" style="width:80px;height:46px;background:none;border:0"></label></div></div></details></section>
+  <section id="pages"><h2>Pages</h2><p>Untick a page to skip it. Leave its seconds blank to use the usual time.</p><div class="box">${f('rotateSeconds', 'Usual seconds per page', D.rotateSeconds, { type: 'number', attr: 'min="5" max="900"' })}<div id="pg">${D.screens.map(([k, n]) => { const v = D.screenSeconds[k]; return `<div class="pg"><input class="c" type="checkbox" id="p-${k}" ${v === 0 ? '' : 'checked'} ${k === 'home' ? 'disabled' : ''}><label for="p-${k}" style="margin:0">${esc(n)}</label><input type="number" min="5" max="900" data-pg="${k}" value="${v || ''}" placeholder="${k === 'home' ? D.rotateSeconds * 2 : D.rotateSeconds}" aria-label="Seconds for ${esc(n)}"></div>`; }).join('')}</div></div>
+    <label style="margin-top:16px"><span>Map behind the METARs</span><select data-k="metarMap"><option value="chart" ${D.metarMap === 'chart' ? 'selected' : ''}>Chart</option><option value="satellite" ${D.metarMap === 'satellite' ? 'selected' : ''}>Satellite</option></select></label></section>
+  <section id="home"><h2>Home</h2><p>Sets the forecast, the alerts, and the center of the plane and radar maps.</p><div class="box">${f('home.name', 'Name', D.home.name)}<div class="two">${f('home.lat', 'Latitude', D.home.lat ?? '', { attr: 'inputmode="text"' })}${f('home.lon', 'Longitude', D.home.lon ?? '', { attr: 'inputmode="text"' })}${f('home.station', 'Airport', D.home.station, { note: 'Blank picks the nearest.' })}${f('climateStation', 'Climate records', D.climateStation, { note: 'For normals and records, like TLH.' })}</div></div></section>
+  <section id="station"><h2>Weather station</h2><p>A Davis station through WeatherLink. Adds Today, Month, Wind and Water.</p><div class="box">${f('weatherlink.apiKey', 'API key', '', { type: 'password', attr: `placeholder="${D.weatherlink.hasKey ? 'Saved. Type a new one to replace it' : ''}"` })}${f('weatherlink.apiSecret', 'API secret', '', { type: 'password', attr: `placeholder="${D.weatherlink.hasSecret ? 'Saved. Type a new one to replace it' : ''}"` })}${f('weatherlink.stationId', 'Station number', D.weatherlink.stationId, { note: 'Blank uses your first station.' })}</div></section>
+  <section id="water"><h2>Lake and tides</h2><div class="box"><div class="two">${f('lake.name', 'Lake name', D.lake ? D.lake.name : '')}${f('lake.gauge', 'Lake gauge', D.lake ? D.lake.gauge : '', { note: 'A National Weather Service gauge, like PTTP1.' })}</div></div>
+    <h3>Tide stations</h3><p>The marked one also shows on Home.</p><div class="box"><div id="tides"></div><div class="find"><input type="text" id="wq" placeholder="Search tide stations, nearest first" aria-label="Search tide stations" autocomplete="off"><div class="res" id="wr" hidden></div></div></div></section>
+  <section id="places"><h2>Places and clocks</h2><h3>Weather elsewhere</h3><div class="box"><div id="else"></div><div class="find"><input type="text" id="pq" placeholder="Search towns, like Estes Park, CO" aria-label="Search towns" autocomplete="off"><div class="res" id="pr" hidden></div></div></div>
+    <h3>World clocks</h3><div class="box"><div id="clocks"></div><div class="find"><input type="text" id="zq" placeholder="Search time zones, like Tokyo" aria-label="Search time zones" autocomplete="off"><div class="res" id="zr" hidden></div></div></div></section>
+  <section id="trips"><h2>Calendars</h2><p>Trips more than 50 miles away in the next 10 days show their weather. Only the place and dates appear on the board.</p><div class="box"><div id="cals"></div><div id="hacal" class="chips" style="margin:10px 0"></div><div style="display:flex;gap:10px"><input type="url" id="cq" placeholder="Paste a private calendar link" aria-label="Private calendar link" autocomplete="off"><button id="cadd">Add</button></div></div></section>
+  <section id="planes"><h2>Planes</h2><div class="box"><div class="two">${f('adsb.ringMiles', 'Alert when a plane is within (miles)', D.adsb.ringMiles, { type: 'number', attr: 'min="2" max="50"' })}${f('adsb.alertSeconds', 'Seconds the alert stays up', D.adsb.alertSeconds, { type: 'number', attr: 'min="0" max="300"', note: '0 turns alerts off.' })}</div>${f('adsb.url', 'Your own receiver', D.adsb.url, { type: 'url', note: 'The address of its aircraft.json. Leave blank if you don\'t have one.' })}<label style="display:flex;gap:12px;align-items:center;margin:0"><input class="c" type="checkbox" data-k="adsb.network" ${D.adsb.network ? 'checked' : ''}><span style="margin:0">Use the public plane networks</span></label></div></section>
+  ${D.addon ? '<p>Settings saved here replace the ones on the Configuration tab.</p>' : ''}${D.changed.length ? `<button class="x" id="reset" style="padding-left:0">Undo everything changed on this page</button>` : ''}
+  </main>`;
+  lists(); wire();
+}
+const item = (color, t, small, extra, key, i) => `<div class="item">${color === null ? '' : `<i class="dot" style="background:${esc(color || '#556')}"></i>`}<div class="t">${esc(t)}${small ? `<small>${esc(small)}</small>` : ''}</div>${extra || ''}<button class="x" data-rm="${key}" data-i="${i}" aria-label="Remove ${esc(t)}">Remove</button></div>`;
+function lists() {
+  const lg = Object.fromEntries(D.leagues);
+  $('follows').innerHTML = D.follows.map((t, i) => item(t.color, t.name, lg[t.league], '', 'follows', i)).join('') || '<p style="margin:0">No teams yet. Search below to add one.</p>';
+  $('tides').innerHTML = D.tideStations.map((t, i) => item(null, t.name || t.id, t.id, `<label style="margin:0;display:flex;gap:8px;align-items:center"><input class="c" type="radio" name="ht" value="${esc(t.id)}" ${t.id === D.homeTideStation ? 'checked' : ''} style="accent-color:var(--acc);width:20px;height:20px"><span style="margin:0;color:var(--mut)">Home</span></label>`, 'tideStations', i)).join('');
+  $('else').innerHTML = D.elsewhere.map((p, i) => item(null, p.name, '', '', 'elsewhere', i)).join('');
+  $('clocks').innerHTML = D.worldClock.map((z, i) => item(null, z.name, z.tz, '', 'worldClock', i)).join('');
+  $('cals').innerHTML = D.calendars.map((c, i) => item(null, c.label, c.saved ? 'Saved. The link itself stays hidden.' : '', '', 'calendars', i)).join('');
+}
+// a search box with a list under it: arrow keys and Enter work too
+function finder(inp, box, search, show, choose) {
+  const I = $(inp), B = $(box); let t = 0, res = [], at = -1, seq = 0;
+  const close = () => { B.hidden = true; at = -1; };
+  const paint = () => { B.innerHTML = res.length ? res.map((r, i) => `<button type="button" data-n="${i}" class="${i === at ? 'at' : ''}">${show(r)}</button>`).join('') : '<div>Nothing found</div>'; B.hidden = false; };
+  const run = async () => { const q = I.value.trim(), me = ++seq; if (q.length < 2) return close(); try { const r = await search(q); if (me !== seq) return; res = r; at = r.length ? 0 : -1; paint(); } catch (e) { if (me === seq) { B.innerHTML = `<div>${esc(e.message)}</div>`; B.hidden = false; } } };
+  const pick = (i) => { if (!res[i]) return; choose(res[i], I); close(); };
+  I.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 220); });
+  I.addEventListener('keydown', (e) => { if (B.hidden) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + res.length) % (res.length || 1); paint(); const b = B.querySelector('.at'); if (b) b.scrollIntoView({ block: 'nearest' }); } else if (e.key === 'Enter') { e.preventDefault(); pick(at); } else if (e.key === 'Escape') close(); });
+  B.addEventListener('mousedown', (e) => e.preventDefault()); B.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick(+b.dataset.n); }); I.addEventListener('blur', () => setTimeout(close, 150));
+}
+function wire() {
+  const teamRow = (t) => `<i class="dot" style="background:${esc(t.color || '#556')}"></i><span>${esc(t.name)}<small>${esc(t.leagueName)}</small></span>`;
+  finder('tq', 'tr', (q) => get('api/settings/teams?q=' + encodeURIComponent(q)), teamRow, (t, I) => { if (!D.follows.some((f) => f.league === t.league && f.id === t.id)) { D.follows.push({ league: t.league, id: t.id, name: t.name, short: t.short, abbr: t.abbr, color: t.color }); touch('follows'); lists(); } I.value = ''; I.focus(); });
+  finder('mq', 'mr', (q) => get('api/settings/teams?league=cfb&q=' + encodeURIComponent(q)), teamRow, (t, I) => { D.sportsTeamId = t.id; D.sportsTeamName = t.loc; I.value = t.loc; touch('sportsTeamId', 'sportsTeamName'); if (t.color) { D.sportsColor = t.color; document.querySelector('[data-k=sportsColor]').value = t.color; touch('sportsColor'); } });
+  finder('wq', 'wr', (q) => get('api/settings/tides?q=' + encodeURIComponent(q)), (t) => `<span>${esc(t.full)}<small>${esc(t.state)}${t.miles == null ? '' : ` · ${t.miles} miles away`} · ${esc(t.id)}</small></span>`, (t, I) => { if (!D.tideStations.some((x) => x.id === t.id)) { D.tideStations.push({ id: t.id, name: t.name, lat: t.lat, lon: t.lon }); if (!D.homeTideStation) { D.homeTideStation = t.id; touch('homeTideStation'); } touch('tideStations'); lists(); } I.value = ''; });
+  finder('pq', 'pr', (q) => get('api/settings/places?q=' + encodeURIComponent(q)), (p) => `<span>${esc(p.name)}<small>${esc(p.county)}</small></span>`, (p, I) => { D.elsewhere.push({ name: p.name, lat: p.lat, lon: p.lon }); touch('elsewhere'); lists(); I.value = ''; });
+  const zones = ['UTC', ...(Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [])];
+  finder('zq', 'zr', async (q) => zones.filter((z) => z.toLowerCase().replace(/_/g, ' ').includes(q.toLowerCase())).slice(0, 20), (z) => `<span>${esc(z.split('/').pop().replace(/_/g, ' '))}<small>${esc(z)}</small></span>`, (z, I) => { D.worldClock.push({ name: z.split('/').pop().replace(/_/g, ' '), tz: z }); touch('worldClock'); lists(); I.value = ''; });
+  $('cadd').onclick = () => { const v = $('cq').value.trim(); if (!/^(https?|webcal):\/\//i.test(v)) { $('cq').focus(); $('msg').className = 'm bad'; $('msg').textContent = 'That is not a calendar link'; return; } D.calendars.push({ id: v, label: 'New calendar link' }); $('cq').value = ''; touch('calendars'); lists(); };
+  get('api/settings/calendars').then((c) => { $('hacal').innerHTML = c.map((x) => `<label><input type="checkbox" value="${esc(x.id)}" ${D.calendars.some((q) => q.id === x.id) ? 'checked' : ''}><span>${esc(x.label)}</span></label>`).join(''); }).catch(() => {});
+  $('hacal').onchange = (e) => { const id = e.target.value; D.calendars = D.calendars.filter((c) => c.id !== id); if (e.target.checked) D.calendars.push({ id, label: id }); touch('calendars'); lists(); };
+  $('boards').onchange = () => { D.boards = [...$('boards').querySelectorAll('input:checked')].map((x) => x.value); touch('boards'); };
+  $('pg').oninput = () => { const o = {}; for (const [k] of D.screens) { const on = $('p-' + k).checked, v = document.querySelector(`[data-pg="${k}"]`).value; if (!on) o[k] = 0; else if (v) o[k] = +v; } D.screenSeconds = o; touch('screenSeconds'); };
+  const r = $('reset'); if (r) r.onclick = async () => { if (r.dataset.sure !== '1') { r.dataset.sure = '1'; r.textContent = 'Click again to undo every change made here'; return; } await send('DELETE'); };
+}
+document.addEventListener('input', (e) => { const k = e.target.dataset && e.target.dataset.k; if (!k || !D) return; let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value; const [a, b] = k.split('.');
+  if (/\.(lat|lon|ringMiles|alertSeconds)$|^rotateSeconds$/.test(k)) v = v === '' ? NaN : +v;
+  if (k === 'sportsFollow') v = v.split(',').map((x) => x.trim()).filter(Boolean);
+  if (b) { D[a] = D[a] || {}; D[a][b] = v; } else D[a] = v; touch(a); });
+document.addEventListener('change', (e) => { if (e.target.name === 'ht') { D.homeTideStation = e.target.value; touch('homeTideStation'); } });
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-rm]'); if (!b) return; const k = b.dataset.rm, gone = D[k].splice(+b.dataset.i, 1)[0]; if (k === 'tideStations' && gone.id === D.homeTideStation) { D.homeTideStation = ''; touch('homeTideStation'); } touch(k); lists(); });
+async function send(method) {
+  const out = {}; for (const k of dirty) out[k] = D[k];
+  if (out.lake && !out.lake.gauge) out.lake = null;
+  $('save').disabled = true; $('msg').className = 'm'; $('msg').textContent = 'Saving…';
+  try {
+    const r = await fetch('api/settings', { method, headers: { 'Content-Type': 'application/json', 'X-Big-Board': '1' }, body: method === 'POST' ? JSON.stringify(out) : undefined }), j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Not saved');
+    dirty.clear(); D = await get('api/settings'); const y = scrollY; draw(); scrollTo(0, y);
+    $('msg').className = 'm ' + (j.setupError ? 'bad' : 'good'); $('msg').textContent = j.setupError ? 'Saved, but: ' + j.setupError : 'Saved. The board will update in a few seconds.';
+  } catch (e) { $('save').disabled = false; $('msg').className = 'm bad'; $('msg').textContent = e.message; }
+}
+$('save').onclick = () => send('POST');
+addEventListener('beforeunload', (e) => { if (dirty.size) e.preventDefault(); });
+(async () => { try { D = await get('api/settings'); $('bar').hidden = false; draw(); if (D.setupError) { $('msg').className = 'm bad'; $('msg').textContent = 'Needs a setting: ' + D.setupError; } } catch (e) { $('app').innerHTML = `<p style="grid-column:1/-1;font-size:20px;color:var(--ink)">${esc(e.message)}</p>`; } })();
+</script>
+</body>
+</html>

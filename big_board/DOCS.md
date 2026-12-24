@@ -6,11 +6,29 @@ Start the add-on and open it from the sidebar. With no settings at all it uses y
 
 To show it on a TV, open `http://<your Home Assistant address>:8787` in the TV's browser. Each screen also has its own address, such as `http://<address>:8787/?screen=planes`, which holds that screen without rotating.
 
-On a computer, phone or tablet, tap or click a screen's name in the top bar to go straight to it. With a keyboard, ← and → step through screens, space pauses, and T changes the theme.
+On a computer, phone or tablet, tap or click a page's name in the top bar to go straight to it.
+
+### Remote control and keyboard
+
+The board has three channels: **Main**, **Weather** and **Sports**. These keys work on a keyboard, and are meant to match the buttons on a Fire TV or similar remote:
+
+- **Left and right:** switch channels. A large menu shows where you are.
+- **Up and down:** change pages within the channel.
+- **Select, Enter, Space or Play/Pause:** pause on a page, or carry on.
+- **Back or Escape:** return to Main.
+- **T** on a keyboard changes the theme.
+
+To open on a channel, add `?channel=weather` or `?channel=sports` to the address. New-plane alerts only take over the Main channel.
 
 ## Settings
 
-Everything below is optional. Leave a field blank to use the automatic choice.
+The easiest way to set up the board is its own settings page. Open Big Board **from the Home Assistant sidebar** and choose **Settings** at the bottom left. You can search for teams, towns, tide stations and time zones instead of looking up codes, and the board on your TV updates itself a few seconds after you save.
+
+The page only opens through the sidebar, so your Home Assistant login protects it. The address on port 8787 has no login, so it shows the board but refuses settings. Saved keys and private calendar links are never shown again.
+
+What you save there is kept in this add-on's folder, is included in backups, and wins over the Configuration tab. The Configuration tab still works for anything you haven't changed on the settings page, and is described below.
+
+Everything is optional. Leave a field blank to use the automatic choice.
 
 ### Where and when
 
@@ -47,7 +65,7 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 
 ### Tides
 
-**Tide stations:** NOAA station numbers from tidesandcurrents.noaa.gov (find a station on the map, and the number is in its page address). Write a station as `8728130 St. Marks` to choose the name shown. The map frames itself around your stations. Stations with a live gauge also show how far the water is above or below prediction.
+**Tide stations:** NOAA station numbers from tidesandcurrents.noaa.gov (find a station on the map, and the number is in its page address). Write a station as `8518750 The Battery` to choose the name shown. The map frames itself around your stations. Stations with a live gauge also show how far the water is above or below prediction.
 
 **Home tide station:** the one shown on the home screen. Blank picks the nearest.
 
@@ -55,7 +73,7 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 
 ### Lake or river
 
-**Gauge:** the code from water.noaa.gov, such as `CLPF1`. Give it a name to show. Rain comes from your Davis station once it has a week of history, otherwise from your airport.
+**Gauge:** the code from water.noaa.gov, such as `PTTP1`. Give it a name to show. Rain comes from your Davis station once it has a week of history, otherwise from your airport.
 
 ### Sports
 
@@ -66,6 +84,8 @@ On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key a
 - **Home city:** games played here are marked HOME. Blank works it out from the calendar.
 
 With an ESPN team ID, a score ticker runs along the bottom of every screen during a live game, and the sports screen shows a box score: line score, win probability, leaders and team stats. Between games it shows the last result. To preview the ticker without a game on, open the board with `?mock=live` (or `?mock=live2` for two games) at the end of its address.
+
+**The Sports channel** has its own pages. **Overview** has a card for each team you follow, with its live score, last result and next game. The game page has the full team and player stats for the game that is on, or the latest one. Then come scoreboards for the leagues you choose. Pick teams and scoreboards on the settings page. Some college sports only have scores, not full stats.
 
 ### Elsewhere and trips
 

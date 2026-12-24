@@ -15,13 +15,15 @@ It is built to be read from across a room, and it needs nothing on the TV except
 ## What it shows
 
 - **Home:** current conditions with how today compares with every year on record, the 7-day forecast, planes overhead, moon and tide (or sunrise and sunset), weather somewhere else you care about, your team's next games, and a lake gauge or local radar.
-- **Planes:** a live map of aircraft around you with altitude, speed and climb or descent. A plane entering your alert ring takes over the screen for 30 seconds with an optional chime.
+- **Planes:** a live map of aircraft around you with altitude, speed and climb or descent. A plane entering your alert ring takes over the screen for 20 seconds with an optional chime.
 - **METARs:** flight category (VFR, MVFR, IFR, LIFR) at about 2,400 US airports, plus your airport's full report decoded.
 - **Radar:** the national mosaic, with automatic fallback between three sources.
 - **Tides:** NOAA stations you choose on a map that frames itself, with live gauges against predictions (the difference is wind and pressure).
 - **Lake:** a lake or river gauge against your rain, with where the level sits over 30 days, 6 months and a year.
 - **Today, Month, Wind, Water:** your own Davis station through WeatherLink: today against yesterday, 30 days of highs and lows against normal, dew point, wind by hour and by day, wind rose, rain against evaporation and hardest rain. With a lake gauge, Water also shows a year of lake level with rain, and the lake against the water balance.
 - **Sports:** every event from a school's athletics calendar in date order, home games marked, the sports you follow highlighted, live scores during games.
+
+It also has a **Weather** channel (regional radar loop, hour by hour, watches and warnings, the year so far) and a **Sports** channel (your teams at a glance, full stats for the latest game, league scoreboards). Switch between them with the arrow buttons on a TV remote or a keyboard.
 
 Screens without the settings they need simply don't appear, so a fresh install with no settings at all still gives you Home, Planes, METARs and Radar for wherever your Home Assistant is.
 
@@ -34,7 +36,7 @@ Screens without the settings they need simply don't appear, so a fresh install w
 
 On a TV, open that address in the TV's web browser, or a casting or signage app that shows a web page. The page scales itself to fill any 16:9 screen.
 
-Everything else is on the add-on's **Configuration** tab, described in the add-on's **Documentation** tab.
+To set it up, open Big Board from the sidebar and choose **Settings** at the bottom left. Everything is described in the add-on's **Documentation** tab.
 
 ## Requirements and limits
 

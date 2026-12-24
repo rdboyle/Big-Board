@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+- Channels for a TV remote or keyboard: left and right switch between Main, Weather and Sports, up and down change pages, select pauses, back returns to Main
+- Weather channel: a radar loop for your region, hour by hour forecast, watches and warnings, and the year so far against normal
+- Sports channel: an overview of the teams you follow, a full-stats page for the current or latest game, and scoreboards for the leagues you pick
+- Settings page inside the board, opened from the Home Assistant sidebar: search for teams, towns, tide stations and time zones. The board updates itself when you save. Settings saved there win over the Configuration tab
+- Right now: ranks the coming low at night and once the day cools off, and shows both records for the date
+- Month: every day shows its record high and low; the sticky and oppressive dew point lines are drawn over the bars
+- Water: lake level in feet with the average marked, the high and low named along the top, and each day's lake change beside its rain
+- World clocks are as large as the date, and page names no longer shift as pages change
+- Fixed: the win probability line could double back and end on the wrong number
+- Fixed: live scores for baseball, softball and soccer never appeared when only a football team ID was set
+
 ## 0.3.0
 
 - New Water screen (was Lake): a year of lake level with weekly rain at the same inch scale, this week, the 30-day water balance with the lake's own rise beside it, and hardest rain. Lake readings are smoothed over 6 hours to take out wind chop
