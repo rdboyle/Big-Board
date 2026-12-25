@@ -245,12 +245,12 @@ function showAlert(p, ms) {
 function renderAlert() {
   const p = (S.planes && S.planes.planes || []).find((x) => x.hex === S.alertHex); if (!p) return;
   const rt = routeOf(p);
-  const routeLine = rt ? `<div class="num" style="font-size:58px;line-height:1.05">${esc(rt.from.code)} <span class="acc">→</span> ${esc(rt.to.code)}</div><div style="font-size:30px">${esc(rt.from.city)} to ${esc(rt.to.city)}</div>` : '';
+  const routeLine = rt ? `<div class="num code" style="font-size:58px;line-height:1.05">${esc(rt.from.code)} <span class="acc">→</span> ${esc(rt.to.code)}</div><div style="font-size:30px">${esc(rt.from.city)} to ${esc(rt.to.city)}</div>` : '';
   $('s-alert').innerHTML = `<div class="tile flush" style="width:1000px;flex:none"><img class="fill" src="img/base-home" alt=""><div class="fill" data-psvg="1000,1000,1,,${esc(p.hex)}">${planeSvg(1000, 1000, true, '', p.hex)}</div></div>
   <div class="grow" style="display:flex;flex-direction:column;gap:22px">${p.watch ? `<div class="row" style="gap:18px"><span class="num" style="font-size:44px;line-height:1;padding:8px 18px 10px;border-radius:10px;background:${watchColor(p.watch)};color:#1b0a16">${esc(p.watch.word)}</span><span class="lab">${p.miles <= S.planes.ringMiles ? `inside ${S.planes.ringMiles} miles` : 'in the area'}</span></div>` : `<div class="lab acc">New inside ${S.planes.ringMiles} miles</div>`}
-  <div class="num" style="font-size:120px">${esc(p.flight || p.hex.toUpperCase())}</div><div class="mut" style="font-size:36px">${esc([rt ? rt.airline : null, p.typeName || p.type || 'Type not reported', p.watch && p.reg && p.reg !== p.flight ? p.reg : null].filter(Boolean).join(' · '))}</div>${routeLine}
+  <div class="num code" style="font-size:120px">${esc(p.flight || p.hex.toUpperCase())}</div><div class="mut" style="font-size:36px">${esc([rt ? rt.airline : null, p.typeName || p.type || 'Type not reported', p.watch && p.reg && p.reg !== p.flight ? p.reg : null].filter(Boolean).join(' · '))}</div>${routeLine}
   <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 24px">
-  <div><div class="lab">Altitude</div><div class="num" style="font-size:76px">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</div></div>
+  <div><div class="lab">Altitude</div><div class="num code" style="font-size:76px">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</div></div>
   <div><div class="lab">Speed</div><div class="num" style="font-size:76px">${dash(p.speed)} <small>kt</small></div></div>
   <div><div class="lab">Distance</div><div class="num" style="font-size:76px">${p.miles} <small>mi ${compass(p.bearing)}</small></div></div>
   <div><div class="lab">Look</div><div class="num" style="font-size:76px">${lookUp(p)}° <small>up, ${compass(p.bearing)}</small></div></div></div></div>`;
@@ -401,7 +401,7 @@ const R = {
     // special planes head the list, even when they are just off the map
     const list = [...(d.planes || []).filter((p) => p.watch && (on.includes(p) || p.miles <= (CFG.watch || {}).miles)), ...on.filter((p) => !p.watch)];
     const rows = list.slice(0, max).map((p) => `<div class="row" style="gap:12px;padding:7px ${p.watch ? '10px' : '0'};${p.watch ? `margin:0 -10px;border-radius:8px;background:${watchColor(p.watch)}26;` : ''}border-bottom:1px solid var(--line)"><div style="width:8px;height:40px;border-radius:3px;background:${altColor(p.alt)};flex:none"></div>
-      <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="num" style="font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.flight || p.hex.toUpperCase())} <small class="mut" style="font-size:20px">${esc(p.type || '')}</small></span><span class="num" style="font-size:28px;white-space:nowrap;color:${altColor(p.alt)}">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</span></div>
+      <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="num code" style="font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.flight || p.hex.toUpperCase())} <small class="mut" style="font-size:20px">${esc(p.type || '')}</small></span><span class="num code" style="font-size:28px;white-space:nowrap;color:${altColor(p.alt)}">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</span></div>
       <div class="row between mut" style="font-size:21px;gap:10px"><span style="white-space:nowrap">${p.miles} mi ${compass(p.bearing)}</span>${p.watch ? `<span style="color:${watchColor(p.watch)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.watch.word)}${p.typeName ? ` · ${esc(p.typeName)}` : ''}</span>` : (() => { const r = routeOf(p); return r ? `<span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.from.code)} → ${esc(r.to.code)} <span class="mut">${esc(r.to.city)}</span></span>` : '<span></span>'; })()}<span style="white-space:nowrap">${p.speed == null ? '' : p.speed + ' kt'}</span></div></div></div>`).join('');
     el.innerHTML = `<div class="tile flush" style="width:${MW}px;flex:none"><img class="fill" src="img/base-area" alt="" style="filter:brightness(.62) saturate(.8)"><img class="fill" src="img/lines-area" alt="" style="filter:brightness(2.1) contrast(1.1);opacity:.9"><div class="fill" data-psvg="${MW},${MH},1,p">${planeSvg(MW, MH, true, 'p')}</div></div>
       <div class="tile grow" style="gap:2px;min-width:0;padding:22px 24px"><div class="lab acc">Overhead${d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div><div class="lab" style="padding-bottom:6px">${d.error ? 'Plane feed not answering' : `${on.length} on the map · ${inside} inside ${d.ringMiles} mi`}</div>
@@ -571,7 +571,7 @@ const R = {
     $('dl-pins').innerHTML = `<svg viewBox="0 0 1480 880" style="position:absolute;left:0;top:0;width:1480px;height:880px" role="img" aria-label="Airport delays across the United States">${g}</svg>`;
     const T = { worse: ['Worse', '#ff7b70', '▲'], better: ['Better', '#5fe08a', '▼'], steady: ['Steady', 'var(--mut)', '●'] };
     const max = Math.max(1, Math.min(d.list.length, d.next.length ? 5 : 7)), line = (x) => { const t = T[x.trend], end = x.until && Date.parse(x.until) - Date.now() < 36 * 3600000 ? time(x.until) : null;
-      return `<div style="border-left:6px solid ${col(x)};padding:1px 0 1px 13px"><div class="row between" style="gap:10px;white-space:nowrap"><span class="num" style="font-size:31px;line-height:34px">${esc(x.id)} <small class="mut" style="font-size:19px;overflow:hidden">${esc(x.name.length > 15 ? x.name.split(' ')[0] : x.name)}</small></span><span class="num" style="font-size:${x.kind === 'stop' ? 25 : 31}px;line-height:34px;color:${col(x)}">${x.kind === 'program' && x.avg != null ? '<small class="mut" style="font-size:18px">avg</small> ' : ''}${amount(x)}</span></div>
+      return `<div style="border-left:6px solid ${col(x)};padding:1px 0 1px 13px"><div class="row between" style="gap:10px;white-space:nowrap"><span class="num code" style="min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:31px;line-height:34px">${esc(x.id)} <small class="mut" style="font-size:19px">${esc(x.name.length > 15 ? x.name.split(' ')[0] : x.name)}</small></span><span class="num code" style="flex:none;font-size:${x.kind === 'stop' ? 25 : 31}px;line-height:34px;color:${col(x)}">${x.kind === 'program' && x.avg != null ? '<small class="mut" style="font-size:18px">avg</small> ' : ''}${amount(x)}</span></div>
         <div style="font-size:20px;line-height:25px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((x.why || x.way || '').replace(/thunderstorms/i, (m) => (m[0] === 'T' ? 'Storms' : 'storms')).replace(/^disabled aircraft.*/i, 'Stuck plane'))}${x.max ? ` <span class="mut">· longest ${hm(x.max)}</span>` : x.way ? ` <span class="mut">· ${x.way.toLowerCase()}</span>` : ''}</div>
         <div style="font-size:19px;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t ? `<span style="color:${t[1]}">${t[2]} ${t[0]}${x.change ? `, ${x.change.min > 0 ? '+' : '−'}${hm(Math.abs(x.change.min))}` : ''}</span>` : ''}${end ? `<span class="mut">${t ? ' · until' : 'Until'} ${end}</span>` : ''}</div></div>`; };
     const nx = d.next.slice(0, 4).map((n) => `<div class="row between" style="font-size:20px;line-height:26px;gap:10px;white-space:nowrap"><span><b>${esc(n.id)}</b> <span class="mut">${esc(n.what)}</span></span><span class="mut">${n.when && n.at ? n.when + ' ' + time(n.at) : esc(n.odds)}</span></div>`).join('');
@@ -1005,7 +1005,30 @@ function tick() {
   drawGlass();
 }
 function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = `translate(-50%,-50%) scale(${s})`; }
-function setTheme(t) { if (!THEMES.includes(t)) t = 'dark'; document.body.className = t === 'dark' ? '' : 't-' + t; try { localStorage.setItem('theme', t); } catch (e) { /* private window */ } }
+// The Christmas theme's string of lights along the top edge and the snow falling over the page. Nothing is on the page in other themes.
+function festive(on) {
+  for (const id of ['lights', 'snow']) if ($(id)) $(id).remove();
+  if (!on) return;
+  const COLORS = ['#ff4d42', '#ffc83d', '#3fd46b', '#4aa8ff', '#fff1cf'], SWAG = 240, STEP = 48;
+  let wire = 'M0 1', caps = ''; const lit = COLORS.map(() => '');
+  for (let x = 0; x < 1920; x += SWAG) wire += `q${SWAG / 2} 16 ${SWAG} 0`;
+  for (let x = STEP / 2, i = 0; x < 1920; x += STEP, i++) {
+    const t = (x % SWAG) / SWAG, y = 1 + 32 * t * (1 - t), k = i % COLORS.length, at = `transform="translate(${x} ${y.toFixed(1)}) rotate(${(t - 0.5) * -22})"`, bulb = '<path d="M-4.5 5C-9 10 -7 17 0 21C7 17 9 10 4.5 5Z"';
+    caps += `<g ${at}><rect x="-4" y="-1" width="8" height="7" rx="1.5" fill="#4f6b4a"/>${bulb} fill="${COLORS[k]}" opacity=".3"/></g>`;
+    lit[k] += `<g ${at}><circle cy="12" r="22" fill="url(#lt${k})"/>${bulb} fill="${COLORS[k]}"/><ellipse cx="-2" cy="11" rx="1.6" ry="3.4" fill="#fff" opacity=".75"/></g>`;
+  }
+  const svg = (cls, style, inner) => `<svg class="${cls}" style="${style}" viewBox="0 0 1920 60" aria-hidden="true">${inner}</svg>`;
+  const glow = (k) => `<radialGradient id="lt${k}"><stop stop-color="${COLORS[k]}" stop-opacity=".55"/><stop offset="1" stop-color="${COLORS[k]}" stop-opacity="0"/></radialGradient>`;
+  // one layer per colour, so the colours fade in turn
+  const lights = svg('', '', `<path d="${wire}" fill="none" stroke="#3c5a3f" stroke-width="2.5"/>${caps}`) + lit.map((g, k) => svg('lit', `animation-delay:${-k}s`, glow(k) + g)).join('');
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const snow = Array.from({ length: 90 }, () => { // near flakes are bigger, brighter and quicker
+    const near = Math.random() ** 1.6, size = 7 + near * 12, secs = rnd(17, 23) - near * 7, sway = () => rnd(-45, 45).toFixed(0) + 'px';
+    return `<i style="left:${rnd(0, 1920).toFixed(0)}px;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;opacity:${(0.4 + near * 0.45).toFixed(2)};animation-duration:${secs.toFixed(1)}s;animation-delay:${rnd(-secs, 0).toFixed(1)}s;--a:${sway()};--b:${sway()};--c:${sway()}"></i>`;
+  }).join('');
+  $('stage').insertAdjacentHTML('beforeend', `<div id="lights">${lights}</div><div id="snow">${snow}</div>`);
+}
+function setTheme(t) { if (!THEMES.includes(t)) t = 'dark'; document.body.className = t === 'dark' ? '' : 't-' + t; try { localStorage.setItem('theme', t); } catch (e) { /* private window */ } festive(t === 'christmas'); }
 addEventListener('resize', fit);
 addEventListener('keydown', (e) => {
   if (!CFG || !CFG.setup.done) return;
@@ -1023,6 +1046,15 @@ addEventListener('keydown', (e) => {
 
 // Tapping or clicking a screen's name in the top bar goes straight to it (ends a plane alert too). Rotation carries on from there.
 document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('#nav [data-i]'); if (!el || !CFG) return; alertUntil = 0; go(+el.dataset.i); });
+// Shown instead of the pages until setup finishes: starting up, waiting on a service that didn't answer, or a setting to fix.
+function setupScreen({ error, kind, who }) {
+  const cap = (t) => esc(t[0].toUpperCase() + t.slice(1));
+  const [head, text] = !error ? ['Getting set up…', '']
+    : kind === 'setting' ? ['Check a setting', cap(error) + '.<br>Fix it on the add-on\'s Configuration tab, then restart the add-on.']
+    : kind === 'wait' ? ['Waiting for ' + esc(who), 'It isn\'t answering yet. Your settings don\'t need changing.<br>Big Board keeps trying and will start by itself. If this lasts more than a few minutes, check the internet connection.']
+    : ['Setup hit a problem', cap(error) + '.<br>Big Board keeps trying. The add-on\'s log has more.'];
+  $('screens').innerHTML = `<div class="tile" style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:22px"><div class="num" style="font-size:96px">Big Board</div><div style="font-size:48px">${head}</div><div class="mut" style="font-size:34px;line-height:1.4;max-width:1200px">${text}</div></div>`;
+}
 (async function start() {
   fit();
   CFG = await (await fetch('api/config')).json();
@@ -1030,9 +1062,10 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
   // first run: the server is still working out location, airport and so on (or something needs setting)
   if (!CFG.setup.done) {
     $('nav').innerHTML = ''; $('glass').style.display = 'none';
-    $('screens').innerHTML = `<div class="tile" style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:22px"><div class="num" style="font-size:96px">Big Board</div><div class="mut" style="font-size:34px;max-width:1100px">${CFG.setup.error ? 'Needs a setting: ' + esc(CFG.setup.error) + '.<br>Add it on the add-on\'s Configuration tab, then restart the add-on.' : 'Getting set up…'}</div></div>`;
-    tick(); onTheSecond(tick);
-    setTimeout(() => location.reload(), 15000); return;
+    setupScreen(CFG.setup); tick(); onTheSecond(tick);
+    // keep the message current, and open the board as soon as setup finishes
+    setInterval(async () => { try { const c = await (await fetch('api/config')).json(); if (c.setup.done || c.rev !== CFG.rev) location.reload(); else setupScreen(c.setup); } catch (e) { /* the server is restarting */ } }, 5000);
+    return;
   }
   SCREENS = ALL_SCREENS.filter((x) => CFG.screens.includes(x[0])).map((x) => (x[0] === 'sports' ? [x[0], CFG.sports.short] : x[0] === 'lake' ? [x[0], 'Water'] : x));
   SCREENS_MAIN = SCREENS; buildChannels();

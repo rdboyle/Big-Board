@@ -92,7 +92,7 @@ async function cached(key, ttlSec, fn) {
 }
 async function getJson(url, headers) {
   const r = await fetch(url, { headers: { ...UA, ...headers }, signal: AbortSignal.timeout(20000) });
-  if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`);
+  if (!r.ok) throw Object.assign(new Error(`${r.status} from ${new URL(url).host}`), { status: r.status });
   return r.json();
 }
 async function getBuf(url, ms = 30000) {
@@ -1484,10 +1484,21 @@ const FEEDS = { delays, radarloop: loopSource, launches: () => SPACE.launches(),
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
-// Runs at start (and again every 10 minutes until it succeeds): home location from Home Assistant, the nearest
+// Runs at start (and again within seconds, then every minute, until it succeeds): home location from Home Assistant, the nearest
 // weather station from the Weather Service, the climate-records station from that, tide station details from NOAA,
 // and the frame of the tide map from where the stations are.
-const SETUP = { done: false, notes: [] };
+// When it can't finish, SETUP.error says why in a sentence and SETUP.kind says whose job it is: 'setting' (something for
+// the owner to add or correct), 'wait' (SETUP.who didn't answer, so nothing to do but try again) or 'other'.
+const SETUP = { done: false, notes: [], error: null, kind: null, who: null };
+const needs = (msg) => Object.assign(new Error(msg), { kind: 'setting' });
+// One lookup during setup. Any failure is put down to the service that was asked, except a 404 where missing says what that means.
+async function ask(who, fn, missing) {
+  try { return await fn(); }
+  catch (e) {
+    if (missing && e.status === 404) throw needs(missing);
+    throw Object.assign(new Error(`${who} isn't answering yet`), { kind: 'wait', who, why: [e.message, e.cause && (e.cause.code || e.cause.message)].filter(Boolean).join(', ') });
+  }
+}
 if (DEMO && (CFG.home.lat == null || CFG.home.lon == null)) Object.assign(CFG.home, { lat: 30.3965, lon: -84.3503, station: CFG.home.station || 'KTLH' }); // sample data sits at Tallahassee's airport
 // NOAA's station names are long and often in capitals ("ST. MARKS LHTSE., APALACHEE BAY"): keep the part before the
 // first comma, drop lighthouse/pier style suffixes, and fix the capitals.
@@ -1500,19 +1511,18 @@ async function resolveSetup() {
   const notes = [];
   CFG.home = CFG.home || {};
   if ((CFG.home.lat == null || CFG.home.lon == null) && process.env.SUPERVISOR_TOKEN) {
-    const r = await fetch('http://supervisor/core/api/config', { headers: { Authorization: 'Bearer ' + process.env.SUPERVISOR_TOKEN }, signal: AbortSignal.timeout(10000) });
-    const c = await r.json();
+    const c = await ask('Home Assistant', () => getJson('http://supervisor/core/api/config', { Authorization: 'Bearer ' + process.env.SUPERVISOR_TOKEN }));
     if (isFinite(c.latitude) && isFinite(c.longitude)) { CFG.home.lat = +c.latitude.toFixed(4); CFG.home.lon = +c.longitude.toFixed(4); notes.push('home location from Home Assistant'); }
     if (!CFG.home.name && c.location_name) CFG.home.name = c.location_name;
   }
-  if (CFG.home.lat == null || CFG.home.lon == null) throw new Error('home location not set: give latitude and longitude');
+  if (CFG.home.lat == null || CFG.home.lon == null) throw needs('the home location is missing its latitude and longitude');
   CFG.home.name = CFG.home.name || 'Home';
   let state = null;
   if (!CFG.home.station || (CFG.lake && !CFG.lake.rainNetwork)) {
-    const pt = await getJson(`https://api.weather.gov/points/${CFG.home.lat},${CFG.home.lon}`);
+    const NWS = 'the National Weather Service', pt = await ask(NWS, () => getJson(`https://api.weather.gov/points/${CFG.home.lat},${CFG.home.lon}`), 'the National Weather Service does not cover the home latitude and longitude');
     state = pt.properties.relativeLocation && pt.properties.relativeLocation.properties.state;
     if (!CFG.home.station) {
-      const st = await getJson(pt.properties.observationStations);
+      const st = await ask(NWS, () => getJson(pt.properties.observationStations));
       const first = (st.features || []).map((f) => f.properties.stationIdentifier).find((id) => /^K[A-Z0-9]{3}$/.test(id)) || (st.features[0] && st.features[0].properties.stationIdentifier);
       if (first) { CFG.home.station = first; notes.push(`nearest airport ${first}`); }
     }
@@ -1531,7 +1541,7 @@ async function resolveSetup() {
     const s = typeof t === 'string' ? (([id, ...nm]) => (nm.length ? { id, name: nm.join(' ') } : { id }))(t.trim().split(/\s+/)) : { ...t };
     if (s.name == null || s.lat == null) {
       if (meta[s.id] && meta[s.id].v !== 2) delete meta[s.id];
-      if (!meta[s.id]) { const j = await getJson(`https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/${s.id}.json`); const m = j.stations && j.stations[0]; if (!m) throw new Error('NOAA has no tide station ' + s.id); meta[s.id] = { v: 2, name: shortTide(m.name), lat: m.lat, lon: m.lng }; }
+      if (!meta[s.id]) { const none = 'NOAA has no tide station ' + s.id, j = await ask("NOAA's tide service", () => getJson(`https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/${s.id}.json`), none); const m = j.stations && j.stations[0]; if (!m) throw needs(none); meta[s.id] = { v: 2, name: shortTide(m.name), lat: m.lat, lon: m.lng }; }
       Object.assign(s, { name: s.name || meta[s.id].name, lat: s.lat ?? meta[s.id].lat, lon: s.lon ?? meta[s.id].lon });
     }
     list.push(s);
@@ -1585,7 +1595,7 @@ function settingsNow() {
     tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge, nearName: CFG.lake.nearName || '', nearGauge: CFG.lake.nearGauge || '' } : null,
     elsewhere: CFG.elsewhere || [], worldClock: CFG.worldClock || [], calendars: (CFG.calendars || []).map(maskCal), boards: BOARDS(), leagues: Object.entries(LEAGUES).map(([k, v]) => [k, v.name]),
     sportsFeed: CFG.sportsFeed || '', sportsShortName: CFG.sportsShortName || '', sportsColor: CFG.sportsColor || '', sportsHomeCity: CFG.sportsHomeCity || '', sportsTeamName: CFG.sportsTeamName || '', sportsTeamId: CFG.sportsTeamId || '', sportsFollow: (CFG.sportsFollow || []).map((f) => f.name),
-    addon: ADDON, changed: Object.keys(readMine()), setupError: SETUP.error || null };
+    addon: ADDON, changed: Object.keys(readMine()), setupError: SETUP.error, setupKind: SETUP.kind };
 }
 // Checks what the page sent and keeps only what is understood. Throws a plain sentence when something is wrong.
 function cleanSettings(o) {
@@ -1619,7 +1629,8 @@ function cleanSettings(o) {
 async function applySettings(mine) {
   const before = { clim: CFG.climateStation, st: (CFG.weatherlink || {}).stationId };
   fs.writeFileSync(MINE + '.tmp', JSON.stringify(mine, null, 2), { mode: 0o600 }); fs.renameSync(MINE + '.tmp', MINE);
-  loadSettings(); cache.clear(); SETUP.done = false; SETUP.error = null;
+  await setupRun; // a try still under way would fill in the old settings
+  loadSettings(); cache.clear(); SETUP.done = false; SETUP.error = SETUP.kind = SETUP.who = null; setupTries = 0;
   await setupLoop();
   if (CFG.climateStation !== before.clim) { try { fs.unlinkSync(CLIM); } catch (e) { /* not built yet */ } cache.delete('climate'); }
   if (before.st && (CFG.weatherlink || {}).stationId !== before.st) { try { fs.renameSync(WXH, WXH.replace('.json', `-${before.st}.json`)); } catch (e) { /* none kept */ } }
@@ -1656,12 +1667,12 @@ async function settingsApi(name, url, req, send) {
     if (name === 'settings' && (req.method === 'POST' || req.method === 'DELETE')) {
       // the header below can't be sent by another website without permission, which is what stops one from changing settings
       if (req.headers['x-big-board'] !== '1') return send(403, JSON.stringify({ error: 'Not allowed' }));
-      if (req.method === 'DELETE') { await applySettings({}); return send(200, JSON.stringify({ ok: true, setupError: SETUP.error || null })); }
+      if (req.method === 'DELETE') { await applySettings({}); return send(200, JSON.stringify({ ok: true, setupError: SETUP.error, setupKind: SETUP.kind })); }
       let body = ''; for await (const ch of req) { body += ch; if (body.length > 200000) return send(413, JSON.stringify({ error: 'Too much at once' })); }
       const clean = cleanSettings(JSON.parse(body)), mine = readMine();
       for (const [k, v] of Object.entries(clean)) mine[k] = k === 'weatherlink' ? { ...(mine.weatherlink || {}), ...v } : v;
       await applySettings(mine);
-      return send(200, JSON.stringify({ ok: true, setupError: SETUP.error || null }));
+      return send(200, JSON.stringify({ ok: true, setupError: SETUP.error, setupKind: SETUP.kind }));
     }
     return send(404, JSON.stringify({ error: 'no such setting' }));
   } catch (e) { return send(400, JSON.stringify({ error: String(e.message || e) })); }
@@ -1678,7 +1689,7 @@ http.createServer(async (req, res) => {
       if (name === 'rev') return send(200, JSON.stringify({ rev: REV }));
       if (name === 'game' && LEAGUES[url.searchParams.get('league')]) { try { return send(200, JSON.stringify(await gameDeep(url.searchParams.get('league')))); } catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); } }
       if (name.startsWith('settings')) return settingsApi(name, url, req, send);
-      if (name === 'config') return send(200, JSON.stringify({ watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: !!((Array.isArray(CFG.follows) ? CFG.follows.length : (CFG.sportsTeamId && (CFG.sportsFollow || []).length))), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error || null } }));
+      if (name === 'config') return send(200, JSON.stringify({ watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: !!((Array.isArray(CFG.follows) ? CFG.follows.length : (CFG.sportsTeamId && (CFG.sportsFollow || []).length))), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error, kind: SETUP.kind, who: SETUP.who } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = name === 'lake' && !CFG.lake ? null : demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
@@ -1712,11 +1723,17 @@ http.createServer(async (req, res) => {
     fs.readFile(file, (err, data) => err ? send(404, 'not found', 'text/plain') : send(200, data, TYPES[path.extname(file)] || 'application/octet-stream'));
   } catch (e) { send(500, JSON.stringify({ error: String(e.message || e) })); }
 }).listen(+process.env.PORT || CFG.port, () => console.log(`Big Board running at http://localhost:${+process.env.PORT || CFG.port}${DEMO ? '  (sample data)' : ''}`));
-let setupTimer = null;
-async function setupLoop() {
-  clearTimeout(setupTimer);
-  try { await resolveSetup(); SETUP.error = null; }
-  catch (e) { SETUP.error = String(e.message || e); console.log('Setup not finished, trying again in 10 minutes: ' + SETUP.error); setupTimer = setTimeout(setupLoop, 600000); }
+// Tries again after 5 seconds, then 10, 20 and 40, then once a minute.
+let setupTimer = null, setupTries = 0, setupRun = null;
+function setupLoop() { clearTimeout(setupTimer); return setupRun = trySetup(); }
+async function trySetup() {
+  try { await resolveSetup(); SETUP.error = SETUP.kind = SETUP.who = null; if (setupTries) console.log('Setup finished'); setupTries = 0; }
+  catch (e) {
+    const secs = Math.min(60, 5 * 2 ** setupTries++);
+    SETUP.error = String(e.message || e); SETUP.kind = e.kind || 'other'; SETUP.who = e.who || null;
+    console.log(`Setup not finished, trying again in ${secs} seconds: ${SETUP.error}${e.why ? ` (${e.why})` : ''}`);
+    setupTimer = setTimeout(setupLoop, secs * 1000);
+  }
 }
 setupLoop();
 planeTypes().catch(() => {}); // names for the plane alerts; without it they show the type code

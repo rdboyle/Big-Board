@@ -1,5 +1,6 @@
 :root{--bg:#0a0e13;--ink:#eef2f6;--mut:#9aa7b5;--tile:#131a23;--line:#1f2935;--bw:1px;--rad:14px;--acc:#f5b942;--acc2:#4a9dff;--bar:#1f2935;--disp:'Barlow Condensed',sans-serif;--body:'Barlow',sans-serif;--dw:600;--track:.12em;--case:uppercase;--mapf:brightness(.55) saturate(.9);--good:#3ecf6e;--bad:#ff5a4f}
 *{box-sizing:border-box}
+body{--data:var(--disp);--name:1} /* --data is for map labels, tables, the ticker, and flight and airport codes; --name scales team names. A theme with an ornate or wide --disp sets its own */
 html,body{margin:0;height:100%;background:var(--bg);overflow:hidden}
 #stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;padding:40px;display:flex;flex-direction:column;gap:24px;background:var(--bg);color:var(--ink);font:24px/1.3 var(--body);transform-origin:center}
 header{height:72px;position:relative;display:flex;align-items:center;justify-content:space-between;flex:none}
@@ -30,6 +31,7 @@ main{flex:1;position:relative;min-height:0}
 .c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}
 .lab{font:600 22px/26px var(--disp);letter-spacing:var(--track);text-transform:var(--case);color:var(--mut)}
 .num{font-family:var(--disp);font-weight:var(--dw);line-height:1.05}
+.num[style*="overflow:hidden"]{padding-bottom:.16em;margin-bottom:-.16em} /* room for the tails of g and y in names that are cut to fit */
 .mut{color:var(--mut)}.acc{color:var(--acc)}.good{color:var(--good)}.bad{color:var(--bad)}
 .row{display:flex;align-items:center;gap:14px}
 .between{justify-content:space-between}
@@ -52,10 +54,10 @@ aside .card{padding:24px;display:flex;flex-direction:column;gap:10px}
 aside .card.grow{flex:1}
 body{--near:#6fdc9c}body.t-almanac,body.t-sectional,body.t-eink{--near:#2c7a4b} /* the second lake on the Water page */
 .pin{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px var(--bg)}
-.tag{position:absolute;white-space:nowrap;font:600 24px/1.1 var(--disp);text-shadow:0 0 5px #000,0 0 5px #000;color:#fff}
+.tag{position:absolute;white-space:nowrap;font:600 24px/1.1 var(--data);text-shadow:0 0 5px #000,0 0 5px #000;color:#fff}
 .tag b{display:block;font-size:30px;color:#7fd4ff}
 .err{color:var(--mut);font-size:22px}
-svg text{font-family:var(--disp)}
+svg text{font-family:var(--data)}
 #s-sports.on,#s-alert.on,#s-planes.on,#s-space.on{display:flex;gap:24px}
 .hero{width:820px;flex:none;background:var(--team,#2f4a6d);color:#fff;border-radius:var(--rad);padding:36px;display:flex;flex-direction:column;gap:14px}
 .hero .lab{color:#e6d3a3}
@@ -66,7 +68,10 @@ body.t-almanac{--bg:#efe6d2;--ink:#2a2118;--mut:#66583f;--tile:transparent;--lin
 body.t-sectional{--bg:#efe9d4;--ink:#2b2a26;--mut:#635f52;--tile:#f8f4e6;--line:#b9b29a;--rad:4px;--acc:#a3238e;--acc2:#1f5fa8;--bar:#ddd6bd;--disp:'Archivo Narrow',sans-serif;--body:'Archivo Narrow',sans-serif;--mapf:sepia(.45) saturate(.7) brightness(1.25) contrast(.9);--good:#2f6b3a;--bad:#a3238e}
 body.t-eink{--bg:#f4f4f1;--ink:#111;--mut:#5c5c5c;--tile:#f4f4f1;--line:#111;--bw:2px;--rad:0px;--acc:#c2301a;--acc2:#111;--bar:#d9d9d4;--disp:'IBM Plex Sans',sans-serif;--body:'IBM Plex Sans',sans-serif;--track:.08em;--mapf:saturate(.4) contrast(1.15) brightness(1.2);--good:#111;--bad:#c2301a}
 body.t-splitflap{--bg:#15120e;--ink:#f4efe4;--mut:#a89f8d;--tile:#1e1a15;--line:#2e2922;--rad:6px;--acc:#f2c230;--acc2:#f4efe4;--bar:#2e2922;--disp:'Oswald',sans-serif;--body:'Oswald',sans-serif;--mapf:grayscale(.6) brightness(.5)}
-body.t-christmas{--bg:#0f2a1d;--ink:#f6efe0;--mut:#b8c4b4;--tile:#163726;--line:#25513a;--acc:#e0b04a;--acc2:#e86a5f;--bar:#25513a;--disp:'Playfair Display',serif}
+body.t-christmas{--bg:#0b2217;--ink:#fdf6e6;--mut:#b9c9ba;--tile:#133324;--line:#2a5a41;--acc:#f0bd4f;--acc2:#f0564a;--bar:#25513a;--disp:'Degree','Lobster Two','Barlow Condensed',sans-serif;--data:'Barlow Condensed',sans-serif;--dw:700;--name:.86;--track:.02em;--case:none}
+body.t-christmas .lab{font-size:25px;font-weight:700}
+body.t-christmas #clock{font-size:85px;top:-3px} /* Lobster's digits are taller than Barlow's; this keeps them level with the date and the world clocks */
+body.t-christmas .num small,.num.code{font-family:var(--data)}
 #s-wx2.on{display:grid;grid-template-columns:3fr 2fr;grid-template-rows:repeat(2,minmax(0,1fr));gap:24px}
 #s-today.on{display:flex}
 
@@ -90,7 +95,7 @@ body.ticker-on #held{bottom:70px}
 .map .credit{position:absolute;right:12px;bottom:8px;font-size:14px;color:#2b3a48;opacity:.7}
 
 /* the bottom line: only while a followed game is live */
-#bottomline{position:absolute;left:0;right:0;bottom:0;height:66px;display:none;align-items:center;background:#0c131c;border-top:3px solid var(--team,#2f4a6d);color:#eef2f6;font-family:var(--disp);overflow:hidden;z-index:5}
+#bottomline{position:absolute;left:0;right:0;bottom:0;height:66px;display:none;align-items:center;background:#0c131c;border-top:3px solid var(--team,#2f4a6d);color:#eef2f6;font-family:var(--data);overflow:hidden;z-index:5}
 body.ticker-on #bottomline{display:flex}
 body.ticker-on main{transform:scale(.962);transform-origin:50% 0}
 body.ticker-on #glass{bottom:69px;height:4px}
@@ -135,7 +140,7 @@ body.ticker-on #glass{bottom:69px;height:4px}
 #wr-note.bad{font-size:30px;color:#ff9f43}
 
 #s-spgame.on{gap:20px}
-.bx{border-collapse:collapse;width:100%;table-layout:fixed;font:500 21px/1.24 var(--disp)}
+.bx{border-collapse:collapse;width:100%;table-layout:fixed;font:500 21px/1.24 var(--data)}
 .bx th{font-size:18px;font-weight:600;letter-spacing:.04em;color:var(--mut);text-align:right;padding:3px 2px;border-bottom:1px solid var(--line)}
 .bx th:first-child{color:var(--acc);text-align:left;text-transform:uppercase;letter-spacing:.08em}
 .bx td{text-align:right;padding:2px;white-space:nowrap;overflow:hidden}
@@ -143,3 +148,16 @@ body.ticker-on #glass{bottom:69px;height:4px}
 .bx .st td:first-child{font-weight:600}
 #gear{position:absolute;left:40px;bottom:7px;display:flex;align-items:center;gap:8px;color:var(--mut);font-size:20px;text-decoration:none;z-index:6}
 body.ticker-on #gear{display:none}
+
+/* the Christmas theme's lights and snow (drawn by festive() in app.js). Only opacity and transform move, to stay light on a TV stick */
+@font-face{font-family:'Degree';src:url(https://fonts.gstatic.com/s/barlowcondensed/v13/HTxwL3I-JCGChYJ8VI-L6OO_au7B4873z3bWuQ.woff2) format('woff2');font-weight:600;font-display:swap;unicode-range:U+B0,U+2191,U+2193,U+2212} /* a plain degree sign, arrows and minus: Lobster's are hard to read */
+#lights,#snow{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#lights{height:60px}
+#lights svg{position:absolute;left:0;top:0;width:1920px;height:60px}
+#lights .lit{animation:twinkle 5s ease-in-out infinite}
+@keyframes twinkle{0%,55%,100%{opacity:1}78%{opacity:.15}}
+#snow{z-index:8} /* over the pages, under the menu */
+#snow i{position:absolute;top:-20px;border-radius:50%;background:radial-gradient(circle,#fff 25%,rgba(255,255,255,0) 72%);animation:snow linear infinite}
+@keyframes snow{0%{transform:translate(0,0)}25%{transform:translate(var(--a),280px)}50%{transform:translate(var(--b),560px)}75%{transform:translate(var(--c),840px)}100%{transform:translate(0,1120px)}}
+@media (prefers-reduced-motion:reduce){#snow{display:none}#lights .lit{animation:none}}
+body.t-christmas #glass i{background:repeating-linear-gradient(115deg,#e23b3b 0 14px,#fff6ea 14px 28px)}

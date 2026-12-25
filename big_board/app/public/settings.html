@@ -150,6 +150,7 @@ document.addEventListener('input', (e) => { const k = e.target.dataset && e.targ
   if (b) { D[a] = D[a] || {}; D[a][b] = v; } else D[a] = v; touch(a); });
 document.addEventListener('change', (e) => { if (e.target.name === 'ht') { D.homeTideStation = e.target.value; touch('homeTideStation'); } });
 document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-rm]'); if (!b) return; const k = b.dataset.rm; if (k === 'watched') { D.watch.list.splice(+b.dataset.i, 1); touch('watch'); lists(); return; } const gone = D[k].splice(+b.dataset.i, 1)[0]; if (k === 'tideStations' && gone.id === D.homeTideStation) { D.homeTideStation = ''; touch('homeTideStation'); } touch(k); lists(); });
+const setupText = (j) => j.setupError + (j.setupKind === 'wait' ? '. Big Board keeps trying; there is nothing to change here.' : j.setupKind === 'setting' ? '. Please check that setting.' : '. Big Board keeps trying.');
 async function send(method) {
   const out = {}; for (const k of dirty) out[k] = D[k];
   if (out.lake && !out.lake.gauge) out.lake = null;
@@ -158,12 +159,12 @@ async function send(method) {
     const r = await fetch('api/settings', { method, headers: { 'Content-Type': 'application/json', 'X-Big-Board': '1' }, body: method === 'POST' ? JSON.stringify(out) : undefined }), j = await r.json();
     if (!r.ok) throw new Error(j.error || 'Not saved');
     dirty.clear(); D = await get('api/settings'); const y = scrollY; draw(); scrollTo(0, y);
-    $('msg').className = 'm ' + (j.setupError ? 'bad' : 'good'); $('msg').textContent = j.setupError ? 'Saved, but: ' + j.setupError : 'Saved. The board will update in a few seconds.';
+    $('msg').className = 'm ' + (!j.setupError ? 'good' : j.setupKind === 'wait' ? '' : 'bad'); $('msg').textContent = j.setupError ? 'Saved, but ' + setupText(j) : 'Saved. The board will update in a few seconds.';
   } catch (e) { $('save').disabled = false; $('msg').className = 'm bad'; $('msg').textContent = e.message; }
 }
 $('save').onclick = () => send('POST');
 addEventListener('beforeunload', (e) => { if (dirty.size) e.preventDefault(); });
-(async () => { try { D = await get('api/settings'); $('bar').hidden = false; draw(); if (D.setupError) { $('msg').className = 'm bad'; $('msg').textContent = 'Needs a setting: ' + D.setupError; } } catch (e) { $('app').innerHTML = `<p style="grid-column:1/-1;font-size:20px;color:var(--ink)">${esc(e.message)}</p>`; } })();
+(async () => { try { D = await get('api/settings'); $('bar').hidden = false; draw(); if (D.setupError) { $('msg').className = 'm ' + (D.setupKind === 'wait' ? '' : 'bad'); const t = setupText(D); $('msg').textContent = t[0].toUpperCase() + t.slice(1); } } catch (e) { $('app').innerHTML = `<p style="grid-column:1/-1;font-size:20px;color:var(--ink)">${esc(e.message)}</p>`; } })();
 </script>
 </body>
 </html>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.6
+
+- Water: a second lake close by can be drawn over the first, lined up where both last reported. Set its name and gauge under Lake and tides on the settings page
+- Water and Home: a lake gauge that stops reporting is no longer shown as current. After 6 hours the page says when it last reported and, with a second lake set, how far that one has moved since
+- The Christmas theme has lights along the top, falling snow, a candy cane countdown bar and a new font
+- Fixed: a failed internet lookup at startup was shown as a missing setting and left the board waiting 10 minutes. It now says what it is waiting for and tries again within seconds
+- Fixed: the bottoms of letters such as g and y were cut off in team names
+
 ## 0.4.5
 
 - The Weather channel's radar loop has two backups. When Iowa State isn't answering it comes from NOAA NCEP, then NOAA nowCOAST, says so on the map, and goes back when Iowa State returns. If none answer it says that instead of loading forever
