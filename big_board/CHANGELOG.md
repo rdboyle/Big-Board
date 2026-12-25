@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.9
+
+- The Weather channel's hourly page is clearly a forecast: a large "Hourly forecast" title that says how far ahead it runs, a time scale that starts at "Now", "Rain odds" instead of "Rain", and "Forecast" in the page list
+
 ## 0.4.8
 
 - Tablets and phones have Main, Weather and Sports buttons under the board, so the channels can be reached without a remote or keyboard. TVs look the same as before

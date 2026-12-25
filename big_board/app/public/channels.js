@@ -1,7 +1,7 @@
 // Channels: the Main rotation, plus Weather and Sports channels that stay up until you leave them.
 // Remote or keyboard: left/right change page, up/down open the menu, play-pause (or Space, or select) holds the page,
 // Back (Escape or Backspace) returns to Main. In the menu, left/right pick the channel, up/down the page, select goes there. Loaded after app.js and shares its helpers.
-const EXTRA = [['wradar', 'Radar'], ['whour', 'Hourly'], ['walert', 'Alerts'], ['wyear', 'Year'], ['spover', 'Overview'], ['spgame', 'Game']];
+const EXTRA = [['wradar', 'Radar'], ['whour', 'Forecast'], ['walert', 'Alerts'], ['wyear', 'Year'], ['spover', 'Overview'], ['spgame', 'Game']];
 function addScreen(id) { if ($('s-' + id)) return; const el = document.createElement('section'); el.id = 's-' + id; el.className = 'screen' + (id === 'wradar' ? ' split' : ''); $('screens').appendChild(el); }
 EXTRA.forEach(([id]) => addScreen(id));
 $('stage').insertAdjacentHTML('beforeend', '<div id="toast" aria-live="polite"></div>');
@@ -142,10 +142,11 @@ R.hourly = () => {
   for (let i = 0; i < n;) { let j = i; while (j < n && H[j].sky === H[i].sky) j++; const wide = (j - i) * cw, t = shortSky(H[i].sky); if (wide > t.length * 9.5) g += `<text x="${X(i) - cw / 2 + 8}" y="90" font-size="21" fill="var(--mut)">${esc(t)}</text>`; i = j; }
   const lab = (y, t, c) => `<text x="0" y="${y}" font-size="20" font-weight="600" letter-spacing="2" fill="${c}">${t}</text>`;
   g += lab(120, 'TEMP', 'var(--acc)') + `<path d="${path('dew', Yt)}" fill="none" stroke="var(--acc2)" stroke-width="3" stroke-dasharray="7 6"/><path d="${path('temp', Yt)}" fill="none" stroke="var(--acc)" stroke-width="5"/>`;
-  g += lab(420, 'RAIN', 'var(--acc2)') + `<path d="M${L} 590H${W}" stroke="var(--line)"/>` + H.map((h, i) => `<rect x="${X(i) - cw * 0.4}" y="${Yr(h.pop)}" width="${cw * 0.8}" height="${590 - Yr(h.pop)}" rx="3" fill="var(--acc2)" opacity="${0.35 + h.pop / 160}"/>`).join('');
+  g += lab(420, 'RAIN', 'var(--acc2)') + lab(444, 'ODDS', 'var(--acc2)') + `<path d="M${L} 590H${W}" stroke="var(--line)"/>` + H.map((h, i) => `<rect x="${X(i) - cw * 0.4}" y="${Yr(h.pop)}" width="${cw * 0.8}" height="${590 - Yr(h.pop)}" rx="3" fill="var(--acc2)" opacity="${0.35 + h.pop / 160}"/>`).join('');
   g += lab(660, 'WIND', 'var(--acc)') + `<path d="M${L} 770H${W}" stroke="var(--line)"/><path d="${path('wind', Yw)}" fill="none" stroke="var(--acc)" stroke-width="4"/>`;
-  H.forEach((h, i) => { if (i % 2 === 0) g += `<text x="${X(i)}" y="${Yt(h.temp) - 14}" text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)">${h.temp}°</text>${h.pop ? `<text x="${X(i)}" y="${Yr(h.pop) - 8}" text-anchor="middle" font-size="21" fill="var(--ink)">${h.pop}%</text>` : ''}<text x="${X(i)}" y="${Yw(h.wind) - 12}" text-anchor="middle" font-size="20" fill="var(--mut)">${h.wind} ${h.dir}</text><text x="${X(i)}" y="800" text-anchor="middle" font-size="22" fill="var(--mut)">${hr(h)}</text>`; });
-  el.innerHTML = `<div class="tile grow"><div class="row between"><div class="lab acc">Hour by hour · next ${n} hours</div><div class="mut" style="font-size:22px">National Weather Service · dashed line is dew point · wind in mph</div></div><svg viewBox="0 0 ${W} 806" style="width:100%;flex:1;min-height:0">${g}</svg></div>`;
+  H.forEach((h, i) => { if (i % 2 === 0) g += `<text x="${X(i)}" y="${Yt(h.temp) - 14}" text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)">${h.temp}°</text>${h.pop ? `<text x="${X(i)}" y="${Yr(h.pop) - 8}" text-anchor="middle" font-size="21" fill="var(--ink)">${h.pop}%</text>` : ''}<text x="${X(i)}" y="${Yw(h.wind) - 12}" text-anchor="middle" font-size="20" fill="var(--mut)">${h.wind} ${h.dir}</text><text x="${X(i)}" y="800" text-anchor="middle" font-size="22" ${i ? 'fill="var(--mut)"' : 'font-weight="600" fill="var(--acc)"'}>${i ? hr(h) : 'Now'}</text>`; });
+  const end = new Date(Date.parse(H[n - 1].t) + 3600000), span = `now through ${end.toLocaleDateString('en-US', { weekday: 'long' })} ${end.toLocaleTimeString('en-US', { hour: 'numeric' })}`;
+  el.innerHTML = `<div class="tile grow"><div class="row between"><div class="row" style="gap:20px;align-items:baseline"><div class="num acc" style="font-size:44px;line-height:1.1">Hourly forecast</div><div style="font-size:28px">${span}</div></div><div class="mut" style="font-size:22px">National Weather Service · dashed line is dew point · wind in mph</div></div><svg viewBox="0 0 ${W} 806" style="width:100%;flex:1;min-height:0">${g}</svg></div>`;
 };
 R.alerts = () => {
   R.wradar();
