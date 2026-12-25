@@ -8,6 +8,8 @@ To show it on a TV, open `http://<your Home Assistant address>:8787` in the TV's
 
 On a computer, phone or tablet, tap or click a page's name in the top bar to go straight to it.
 
+On a tablet or phone, the **Main**, **Weather** and **Sports** buttons under the board switch channels. They are there from the start when you open Big Board through Home Assistant, and appear at the first touch when you open its own address. A TV doesn't show them.
+
 ### Remote control and keyboard
 
 The board has three channels: **Main**, **Weather** and **Sports**. These keys work on a keyboard, and are meant to match the buttons on a Fire TV or similar remote:

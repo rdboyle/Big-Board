@@ -940,7 +940,7 @@ function show() {
   setTimeout(() => flowStart(), 50); // the tides map's drifting water runs only while it is on screen
   document.querySelectorAll('.screen').forEach((el) => el.classList.remove('on'));
   $(alerting ? 's-alert' : 's-' + SCREENS[current][0]).classList.add('on');
-  drawNav(alerting);
+  drawNav(alerting); touchBarMark();
 }
 // How long a screen stays: its own time if one is set, otherwise the default (twice the default for Home).
 const screenMs = (id) => 1000 * ((CFG.screenSeconds || {})[id] || CFG.rotateSeconds * (id === 'home' || id === 'wradar' ? 2 : 1));
@@ -1004,7 +1004,8 @@ function tick() {
   } else if (!paused && !alertUntil && !menuAt) { remaining -= dt; if (remaining <= 0) return go(current + 1); }
   drawGlass();
 }
-function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = `translate(-50%,-50%) scale(${s})`; }
+// With the touch bar showing, the board fits in the room above it.
+function fit() { const bar = $('chanbar') ? $('chanbar').offsetHeight : 0, s = Math.min(innerWidth / 1920, (innerHeight - bar) / 1080); $('stage').style.transform = `translate(-50%,-50%) translateY(${-bar / 2}px) scale(${s})`; }
 // The Christmas theme's string of lights along the top edge and the snow falling over the page. Nothing is on the page in other themes.
 function festive({ lights: wantLights, snow: wantSnow }) {
   for (const id of ['lights', 'snow']) if ($(id)) $(id).remove();
@@ -1083,7 +1084,7 @@ function gear() { if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<
   else resumeAt();
   gear();
   flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); onTheSecond(tick);
-  startChannels();
+  startChannels(); startTouchBar();
   every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 21600); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
   R.radar(); setInterval(R.radar, 300000);
   setInterval(() => render('sports'), 30000); // keeps the next-game countdown current

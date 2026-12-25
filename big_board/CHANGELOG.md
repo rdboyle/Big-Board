@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Tablets and phones have Main, Weather and Sports buttons under the board, so the channels can be reached without a remote or keyboard. TVs look the same as before
+
 ## 0.4.7
 
 - The Sports overview, with a card for each team you follow, now takes a turn on the Main channel too. Untick it under Pages on the settings page to leave it out

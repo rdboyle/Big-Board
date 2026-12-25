@@ -50,6 +50,19 @@ function menuDraw() {
   t.innerHTML = `<div class="mn-row">${CHANS.map((c, i) => `<div class="mn-ch ${i === menuAt.c ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${CH_ICON[c.id]}</svg><div class="mn-name">${c.name}</div><div class="mn-pages" style="grid-template-rows:repeat(${Math.ceil(c.list.length / 2)},auto)">${c.list.map((p, k) => `<span class="${i === menuAt.c && k === menuAt.p ? 'on' : i === chan && k === current ? 'here' : ''}">${esc(p[1])}</span>`).join('')}</div></div>`).join('')}</div><div class="mn-help"><span>◀ ▶ channel</span><span>▲ ▼ page</span><span>● go</span></div>`;
   t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => { if (menuAt && menuAt.moved) menuPick(); else menuClose(); }, MENU_MS);
 }
+// Touch screens have no arrow keys for the menu, so they get a bar under the board with a button for each channel. It is there from the
+// start when a tablet or phone opens the board through Home Assistant; anywhere else it waits for the first touch, so a TV never shows it.
+function startTouchBar() {
+  if (CFG.canEdit && matchMedia('(any-pointer: coarse)').matches) touchBar();
+  else addEventListener('touchstart', touchBar, { once: true, passive: true });
+}
+function touchBar() {
+  if ($('chanbar')) return;
+  document.body.insertAdjacentHTML('beforeend', `<div id="chanbar" role="group" aria-label="Channels">${CHANS.map((c, i) => `<button type="button" data-c="${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CH_ICON[c.id]}</svg>${c.name}</button>`).join('')}</div>`);
+  $('chanbar').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; if (menuAt) menuClose(); setChannel(+b.dataset.c); });
+  touchBarMark(); fit();
+}
+function touchBarMark() { document.querySelectorAll('#chanbar [data-c]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.c === chan)); }
 let scoresAt = 0;
 function loadScores(now) { if (!now && Date.now() - scoresAt < 25000) return; scoresAt = Date.now(); LG.forEach((k) => load('scores-' + k)); if (CFG.hasTeams) { load('overview'); load('game'); } }
 // a league that empties or fills changes the page list; the page on screen stays put
