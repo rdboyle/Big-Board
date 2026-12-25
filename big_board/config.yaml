@@ -63,6 +63,8 @@ schema:
     - str
   lake_name: str?
   lake_gauge: str?
+  lake_near_name: str?
+  lake_near_gauge: str?
   sports_calendar_rss: url?
   sports_team_name: str?
   sports_short_name: str?

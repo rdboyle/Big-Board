@@ -615,39 +615,48 @@ const R = {
     if (bad || !d.level.length) { $('t-lake').innerHTML = `<div class="lab">${esc(CFG.lakeName || 'Lake')}</div>${bad || '<div class="err">Gauge has no readings this week</div>'}`; $('a-lake').innerHTML = `<div class="card grow">${bad || ''}</div>`; return; }
     // The gauge reads every 6 minutes and catches wind chop; the lake itself moves over days, so everything here uses
     // a 6-hour average around each reading (the latest readings average the 6 hours before them).
-    const raw = d.level.map((p) => ({ t: p.t, ms: Date.parse(p.t), ft: p.ft })), HW = 3 * 3600000, endT = raw.length ? raw[raw.length - 1].ms : 0;
-    const L = raw.map((p) => { const a = Math.min(p.ms - HW, endT - 2 * HW), b = a + 2 * HW; let sum = 0, k = 0; for (const q of raw) if (q.ms >= a && q.ms <= b) { sum += q.ft; k++; } return { t: p.t, ft: sum / k }; });
+    const HW = 3 * 3600000, smooth = (level) => { const raw = level.map((p) => ({ t: p.t, ms: Date.parse(p.t), ft: p.ft })), endT = raw.length ? raw[raw.length - 1].ms : 0;
+      return raw.map((p) => { const a = Math.min(p.ms - HW, endT - 2 * HW), b = a + 2 * HW; let sum = 0, k = 0; for (const q of raw) if (q.ms >= a && q.ms <= b) { sum += q.ft; k++; } return { t: p.t, ft: sum / k }; }); };
+    const L = smooth(d.level);
     const last = L[L.length - 1], first = L.find((p) => Date.parse(p.t) >= Date.now() - 7 * 86400000) || L[0], rg = d.ranges || {}, base = rg.avg ?? first.ft;
     const inch = (ft) => (ft - base) * 12, sign = (v, dp = 1) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(dp);
     const chg = (last.ft - first.ft) * 12, rainTot = d.rain.filter((r) => r.date >= new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA')).reduce((a, b) => a + b.inches, 0), baseName = rg.avg != null ? '12-month average' : 'a week ago';
     const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t0 = d0.getTime() - 6 * 86400000, W7 = L.filter((p) => Date.parse(p.t) >= t0);
-    const lo = Math.min(...W7.map((x) => inch(x.ft))) - 0.6, hi = Math.max(...W7.map((x) => inch(x.ft))) + 0.6;
+    // A second lake nearby, shifted to line up with this one where both last reported. When this gauge goes quiet (6 hours
+    // without a reading) the page says so, and the second lake shows what has happened since.
+    const N = d.near ? smooth(d.near.level).map((p) => ({ t: p.t, ft: p.ft + d.near.off })) : [], N7 = N.filter((p) => Date.parse(p.t) >= t0), nLast = N[N.length - 1];
+    const quiet = Date.now() - Date.parse(last.t) > 6 * 3600000, days = (Date.now() - Date.parse(last.t)) / 86400000;
+    const when = days < 6 ? `${dayName(last.t)} ${time(last.t)}` : new Date(last.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const nSince = quiet && nLast && Date.parse(nLast.t) > Date.parse(last.t) ? (nLast.ft - last.ft) * 12 : null, nName = d.near ? esc(d.near.name) : '';
+    const shown = W7.concat(N7).map((x) => inch(x.ft)); if (!shown.length) shown.push(inch(last.ft));
+    const lo = Math.min(...shown) - 0.6, hi = Math.max(...shown) + 0.6;
     // One column per calendar day: that day's rain hangs from the top of its column, and the
     // lake line runs through the same columns underneath, so rain and rise line up by day.
     const chart = (W, H, pad) => {
       const big = W > 400, colW = (W - pad * 2) / 7, X = (t) => pad + (t - t0) / (7 * 86400000) * (W - pad * 2), Y = (v) => H - pad - (v - lo) / (hi - lo) * (H * (big ? 0.36 : 0.45));
       const rainBy = {}; d.rain.forEach((r) => { rainBy[r.date] = r.inches; });
       // how far the lake moved within each day, midnight to midnight (today: midnight to now)
-      const at = (ms) => { const q = L.reduce((a, b) => (Math.abs(Date.parse(b.t) - ms) < Math.abs(Date.parse(a.t) - ms) ? b : a)); return Math.abs(Date.parse(q.t) - ms) < 3 * 3600000 ? q.ft : null; };
-      const moved = (i) => { const s = new Date(t0 + i * 86400000 + 43200000), e = new Date(s); s.setHours(0, 0, 0, 0); e.setHours(24, 0, 0, 0); const a = at(s.getTime()), b = e.getTime() > Date.now() ? last.ft : at(e.getTime()); return a == null || b == null ? null : (b - a) * 12; };
-      const mv = big ? [0, 1, 2, 3, 4, 5, 6].map(moved) : [];
-      const maxR = Math.max(0.5, ...d.rain.map((r) => r.inches), ...mv.map((v) => v || 0)) * (big ? 1.25 : 1), rainH = H * 0.3, bw = colW * 0.6;
+      const at = (ms, src) => { if (!src.length) return null; const q = src.reduce((a, b) => (Math.abs(Date.parse(b.t) - ms) < Math.abs(Date.parse(a.t) - ms) ? b : a)); return Math.abs(Date.parse(q.t) - ms) < 3 * 3600000 ? q.ft : null; };
+      const moved = (i, src) => { const s = new Date(t0 + i * 86400000 + 43200000), e = new Date(s); s.setHours(0, 0, 0, 0); e.setHours(24, 0, 0, 0); const a = at(s.getTime(), src), b = e.getTime() > Date.now() ? (src.length ? src[src.length - 1].ft : null) : at(e.getTime(), src); return a == null || b == null ? null : (b - a) * 12; };
+      const mv = big ? [0, 1, 2, 3, 4, 5, 6].map((i) => moved(i, L)) : [], nv = mv.map((v, i) => (v == null ? moved(i, N) : null)); // nv: the second lake, for days this one missed
+      const maxR = Math.max(0.5, ...d.rain.map((r) => r.inches), ...mv.concat(nv).map((v) => v || 0)) * (big ? 1.25 : 1), rainH = H * 0.3, bw = colW * 0.6;
       let cols = '';
       for (let i = 0; i < 7; i++) {
         const day = new Date(t0 + i * 86400000 + 43200000), key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, x = pad + colW * i, r = rainBy[key];
         if (big) cols += `${i % 2 ? `<rect x="${x}" y="${pad}" width="${colW}" height="${H - pad * 2}" fill="var(--ink)" opacity=".035"/>` : ''}<text x="${x + colW / 2}" y="${H - 14}" text-anchor="middle" font-size="24" fill="var(--mut)">${dayName(day)}</text>`;
         const bh = r > 0 ? Math.max(3, r / maxR * rainH) : 0, base = pad + rainH; // rain bars stand on a zero line and grow upward
         if (big) { // rain on the left, the lake's rise or fall on the right, to the same scale
-          const m = mv[i], w = colW * 0.36, xr = x + colW * 0.27, xl = x + colW * 0.73, mh = m == null ? 0 : Math.max(2, Math.abs(m) / maxR * rainH), shown = m == null ? null : Math.abs(m) < 0.05 ? '0' : sign(m);
+          const own = mv[i] != null, m = own ? mv[i] : nv[i], mc = own ? 'var(--acc)' : 'var(--near)', w = colW * 0.36, xr = x + colW * 0.27, xl = x + colW * 0.73, mh = m == null ? 0 : Math.max(2, Math.abs(m) / maxR * rainH), shown = m == null ? null : Math.abs(m) < 0.05 ? '0' : sign(m);
           if (r > 0) cols += `<rect x="${xr - w / 2}" y="${base - bh}" width="${w}" height="${bh}" fill="var(--acc2)"/>`;
-          if (m != null) cols += `<rect x="${xl - w / 2}" y="${m >= 0 ? base - mh : base}" width="${w}" height="${mh}" fill="var(--acc)"/><text x="${xl}" y="${(m >= 0 ? base - mh : base) - 9}" text-anchor="middle" font-size="22" fill="var(--acc)">${shown}</text>`;
+          if (m != null) cols += `<rect x="${xl - w / 2}" y="${m >= 0 ? base - mh : base}" width="${w}" height="${mh}" fill="${mc}"/><text x="${xl}" y="${(m >= 0 ? base - mh : base) - 9}" text-anchor="middle" font-size="22" fill="${mc}">${shown}</text>`;
           if (r != null) cols += `<text x="${xr}" y="${base - bh - 9}" text-anchor="middle" font-size="22" fill="${r > 0 ? 'var(--acc2)' : 'var(--mut)'}">${r > 0 ? r.toFixed(r < 1 ? 2 : 1) : '0'}</text>`;
         } else if (r > 0) cols += `<rect x="${x + (colW - bw) / 2}" y="${base - bh}" width="${bw}" height="${bh}" fill="var(--acc2)"/>`;
       }
       cols += `<path d="M${pad} ${pad + rainH}H${W - pad}" stroke="var(--mut)" stroke-width="${big ? 2 : 1}"/>`;
       let grid = ''; if (big) { const a = base + lo / 12, b = base + hi / 12, stp = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((x) => (b - a) / x <= 4) || 10; for (let k = Math.ceil(a / stp); k * stp <= b; k++) { const y = Y(inch(k * stp)); grid += `<path d="M${pad} ${y}H${W - pad}" stroke="var(--line)"/><text x="${pad - 8}" y="${y + 8}" text-anchor="end" font-size="21" fill="var(--mut)">${(k * stp).toFixed(stp < 0.1 ? 2 : 1)}</text>`; } }
-      const line = W7.map((p, i) => (i ? 'L' : 'M') + X(Date.parse(p.t)).toFixed(1) + ' ' + Y(inch(p.ft)).toFixed(1)).join('');
-      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Rain for each of the last seven days above the lake level for the same days, both in inches">${cols}${grid}<path d="${line}" fill="none" stroke="var(--acc)" stroke-width="${big ? 5 : 4}" stroke-linejoin="round"/></svg>`;
+      const path = (src) => src.map((p, i) => (i && Date.parse(p.t) - Date.parse(src[i - 1].t) < 12 * 3600000 ? 'L' : 'M') + X(Date.parse(p.t)).toFixed(1) + ' ' + Y(inch(p.ft)).toFixed(1)).join('');
+      const line = path(W7), nLine = N7.length ? `<path d="${path(N7)}" fill="none" stroke="var(--near)" stroke-width="${big ? 4 : 3}" stroke-linejoin="round"/>` : '';
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Rain for each of the last seven days above the lake level for the same days, both in inches">${cols}${grid}${nLine}<path d="${line}" fill="none" stroke="var(--acc)" stroke-width="${big ? 5 : 4}" stroke-linejoin="round"/></svg>`;
     };
     // Vertical gauge: three range bars (30 days, 6 months, 12 months), the average, and where the lake is now.
     const gauge = (W, H, big) => {
@@ -665,13 +674,13 @@ const R = {
       // Stack "now" over the value in the narrow gutter left of the bars, below the marker (above it if the lake is near the bottom),
       // so it never runs into a bar or the +/- labels that sit on the bar caps when the lake is at a range high or low.
       if (big) { const ny = Y(last.ft), below = ny + 62 < bot, y1 = below ? ny + 32 : ny - 44;
-        g += `<text x="${x0 - 40}" y="${y1}" font-size="22" font-weight="600" fill="var(--acc)"><tspan x="${x0 - 40}">now</tspan><tspan x="${x0 - 40}" dy="24">${sign(inch(last.ft))}</tspan></text>`; }
+        g += `<text x="${x0 - 40}" y="${y1}" font-size="22" font-weight="600" fill="var(--acc)"><tspan x="${x0 - 40}">${quiet ? 'last' : 'now'}</tspan><tspan x="${x0 - 40}" dy="24">${sign(inch(last.ft))}</tspan></text>`; }
       return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Lake level now against its range over 30 days, 6 months and 12 months">${g}</svg>`;
     };
     const rel = `${sign(inch(last.ft))} in vs ${baseName}`, note = rg.historyDays && rg.historyDays < 330 ? `Ranges cover ${rg.historyDays} days of history so far` : '';
     $('t-lake').innerHTML = `<div class="lab">${esc(d.name)}</div><div class="row" style="align-items:stretch;gap:16px;flex:1;min-height:0"><div class="grow" style="display:flex;flex-direction:column;gap:10px">
       <div class="num" style="font-size:64px">${last.ft.toFixed(2)} <small class="mut" style="font-size:26px">${esc(d.units)}</small></div>
-      <div style="font-size:23px" class="acc">${rel}</div><div style="font-size:23px">${chg >= 0 ? 'Up' : 'Down'} ${Math.abs(chg).toFixed(1)} in this week</div>
+      ${quiet ? `<div style="font-size:23px">Last read ${when}</div>${nSince == null ? '' : `<div style="font-size:23px;color:var(--near)">${nName} ${sign(nSince)} in since</div>`}` : `<div style="font-size:23px" class="acc">${rel}</div><div style="font-size:23px">${chg >= 0 ? 'Up' : 'Down'} ${Math.abs(chg).toFixed(1)} in this week</div>`}
       <div class="mut" style="font-size:22px">${d.rainSource ? rainTot.toFixed(2) + ' in of rain' : 'No rain data'}</div><div class="push" style="height:96px">${chart(264, 96, 4)}</div></div>
       <div style="width:132px;flex:none;display:flex;flex-direction:column"><div class="mut" style="font-size:17px;text-align:center;line-height:1.15">inches vs average</div><div style="flex:1;min-height:0">${gauge(132, 300, false)}</div></div></div>`;
     // The year: each day's low to high as a band, its average as a line, inches against the 12-month average
@@ -679,7 +688,8 @@ const R = {
     let year = `<div class="err">${S.lakeyear ? 'No year of readings in the gauge archive' : 'Loading the year…'}</div>`;
     if (Yr.length > 30) {
       const W = 1420, H = 380, L0 = 64, R0 = 86, T0 = 46, B0 = 40, s0 = Date.now() - 365 * 86400000, X = (dt) => L0 + (Date.parse(dt + 'T12:00') - s0) / (365 * 86400000) * (W - L0 - R0);
-      const vs = Yr.flatMap((x) => [inch(x.lo), inch(x.hi)]), lo2 = Math.min(...vs) - 1, hi2 = Math.max(...vs) + 1, Y = (v) => T0 + (hi2 - v) / (hi2 - lo2) * (H - T0 - B0);
+      const Ny = d.near && S.lakeyear.near ? S.lakeyear.near.filter((x) => Date.parse(x.date + 'T12:00') >= s0).map((x) => ({ date: x.date, ft: x.avg + d.near.off })) : [];
+      const vs = Yr.flatMap((x) => [inch(x.lo), inch(x.hi)]).concat(Ny.map((x) => inch(x.ft))), lo2 = Math.min(...vs) - 1, hi2 = Math.max(...vs) + 1, Y = (v) => T0 + (hi2 - v) / (hi2 - lo2) * (H - T0 - B0);
       let g = '';
 // the left axis is the gauge's own level; the average is a dashed line wherever it falls
       const ftLo = base + lo2 / 12, ftHi = base + hi2 / 12, stp = [0.1, 0.25, 0.5, 1, 2, 5, 10].find((x) => (ftHi - ftLo) / x <= 6) || 20, fdp = stp < 0.5 && stp !== 0.1 ? 2 : 1;
@@ -687,12 +697,13 @@ const R = {
       const avgLine = rg.avg == null ? '' : `<path d="M${L0} ${Y(0)}H${W - R0}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="8 7" opacity=".6"/><text x="${L0 + 8}" y="${Y(0) - 9}" font-size="21" fill="var(--ink)" stroke="#121923" stroke-width="6" paint-order="stroke">average ${rg.avg.toFixed(2)}</text>`;
       for (let m = 0; m < 13; m++) { const dt = new Date(); dt.setDate(1); dt.setMonth(dt.getMonth() - m); const key = dt.toLocaleDateString('en-CA'), x = X(key); if (x < L0) continue; g += `<path d="M${x} ${T0}V${H - B0}" stroke="var(--line)"/><text x="${x + 6}" y="${H - 12}" font-size="20" fill="var(--mut)">${dt.toLocaleDateString('en-US', { month: 'short' })}</text>`; }
       // rain, a bar for each week, against the right-hand axis, behind the lake line
-      const wk = []; for (const x of Yr) { const t = Date.parse(x.date + 'T12:00'), k = Math.floor((t - s0) / (7 * 86400000)); if (!wk[k]) wk[k] = { k, in: 0 }; wk[k].in += x.rain || 0; }
+      const wk = []; for (const x of Yr.concat(S.lakeyear.rainAfter || [])) { const t = Date.parse(x.date + 'T12:00'), k = Math.floor((t - s0) / (7 * 86400000)); if (!wk[k]) wk[k] = { k, in: 0 }; wk[k].in += x.rain || 0; }
       const pxIn = (H - T0 - B0) / (hi2 - lo2), rTop = Math.max(2, ...wk.filter(Boolean).map((w) => w.in)), Yrn = (v) => H - B0 - v * pxIn /* an inch of rain is as tall as an inch of lake */, bwk = 7 / 365 * (W - L0 - R0);
       g += wk.filter(Boolean).map((w) => (w.in > 0 ? `<rect x="${(L0 + w.k * bwk + bwk * 0.15).toFixed(1)}" y="${Yrn(w.in).toFixed(1)}" width="${Math.max(3, Math.min(bwk * 0.7, W - R0 - (L0 + w.k * bwk + bwk * 0.15))).toFixed(1)}" height="${(H - B0 - Yrn(w.in)).toFixed(1)}" fill="var(--acc2)" opacity=".75"/>` : '')).join('');
       g += [0, 2, 4, 6].filter((v) => v <= rTop + 1).map((v) => `<text x="${W - R0 + 10}" y="${Yrn(v) + 7}" font-size="20" fill="var(--acc2)">${v} in</text>`).join('');
       g += avgLine;
       g += `<polygon points="${Yr.map((x) => `${X(x.date).toFixed(1)},${Y(inch(x.hi)).toFixed(1)}`).join(' ')} ${Yr.slice().reverse().map((x) => `${X(x.date).toFixed(1)},${Y(inch(x.lo)).toFixed(1)}`).join(' ')}" fill="var(--acc)" opacity=".22"/>`;
+      if (Ny.length) g += `<path d="${Ny.map((x, i) => (i && Date.parse(x.date) - Date.parse(Ny[i - 1].date) < 3 * 86400000 ? 'L' : 'M') + X(x.date).toFixed(1) + ' ' + Y(inch(x.ft)).toFixed(1)).join('')}" fill="none" stroke="var(--near)" stroke-width="3" stroke-linejoin="round"/>`;
       g += `<path d="${Yr.map((x, i) => (i ? 'L' : 'M') + X(x.date).toFixed(1) + ' ' + Y(inch(x.avg)).toFixed(1)).join('')}" fill="none" stroke="var(--acc)" stroke-width="3.5" stroke-linejoin="round"/>`;
       const hiD = Yr.reduce((a, b) => (b.hi > a.hi ? b : a)), loD = Yr.reduce((a, b) => (b.lo < a.lo ? b : a)), md2 = (s) => new Date(s + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 // the high and low are named along the top, clear of the rain, each with a thin line down to its day
@@ -701,20 +712,20 @@ const R = {
       { const [a, b] = tags, gap = (a.w + b.w) / 2 + 24; if (b.c - a.c < gap) { a.c = b.c - gap; if (a.c < L0 + a.w / 2) { a.c = L0 + a.w / 2; b.c = a.c + gap; } } }
       g += tags.map((t) => `<path d="M${Math.max(t.c - t.w / 2 + 6, Math.min(t.c + t.w / 2 - 6, t.x))} 30L${t.x} ${T0 - 4}V${t.y}" fill="none" stroke="var(--ink)" stroke-width="1.5" opacity=".6"/><circle cx="${t.x}" cy="${t.y}" r="7" fill="var(--ink)" stroke="#000" stroke-width="2"/><text x="${t.c}" y="22" text-anchor="middle" font-size="21" font-weight="600" fill="var(--ink)">${t.txt}</text>`).join('');
       const nx = X(Yr[Yr.length - 1].date), ny = Y(inch(last.ft)), low = ny > Yrn(rTop) - 40; // the level now, beside its dot; above it when the rain scale is in the way
-      g += `<circle cx="${nx}" cy="${ny}" r="9" fill="var(--acc)" stroke="#000" stroke-width="2"/><text x="${low ? nx : nx + 14}" y="${low ? ny - 40 : ny - 2}" text-anchor="${low ? 'middle' : 'start'}" font-size="18" fill="var(--acc)">now<tspan x="${low ? nx : nx + 14}" dy="23" font-size="25" font-weight="600">${last.ft.toFixed(2)}</tspan></text>`;
+      g += `<circle cx="${nx}" cy="${ny}" r="9" fill="var(--acc)" stroke="#000" stroke-width="2"/><text x="${low ? nx : nx + 14}" y="${low ? ny - 40 : ny - 2}" text-anchor="${low ? 'middle' : 'start'}" font-size="18" fill="var(--acc)">${quiet ? md2(Yr[Yr.length - 1].date) : 'now'}<tspan x="${low ? nx : nx + 14}" dy="23" font-size="25" font-weight="600">${last.ft.toFixed(2)}</tspan></text>`;
       year = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Lake level over the last year">${g}</svg>`;
     }
     const since = S.lakeyear && S.lakeyear.since ? ` · since ${new Date(S.lakeyear.since + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
     const rs = S.lakeyear && S.lakeyear.rainSource;
     $('m-lake').innerHTML = `<div style="position:absolute;inset:0;padding:22px 28px;display:grid;grid-template-rows:auto 400px auto 1fr;grid-template-columns:1fr 1fr;column-gap:36px;row-gap:6px">
-      <div class="row between" style="grid-column:span 2"><div class="lab acc">Lake level · ${esc(d.units || 'ft')} · the last year${since}</div>${rs ? `<div class="lab" style="color:var(--acc2)">Rain · inches per week · from ${esc(rs === 'your station' ? rs : airportName(rs))}</div>` : ''}</div>
+      <div class="row between" style="grid-column:span 2"><div class="lab acc">Lake level · ${esc(d.units || 'ft')} · the last year${since}${S.lakeyear && S.lakeyear.near && d.near ? ` · <span style="color:var(--near)">${nName}, lined up</span>` : ''}</div>${rs ? `<div class="lab" style="color:var(--acc2)">Rain · inches per week · from ${esc(rs === 'your station' ? rs : airportName(rs))}</div>` : ''}</div>
       <div style="grid-column:span 2;min-height:0">${year}</div>
-      <div class="lab" style="margin-top:14px">This week · inches · <span style="color:var(--acc2)">rain${d.rainSource ? ' (' + (d.rainSource === 'Your gauge' ? 'your station' : 'airport') + ')' : ''}</span> · <span class="acc">lake change</span></div>
+      <div class="lab" style="margin-top:14px">This week · inches · <span style="color:var(--acc2)">rain${d.rainSource && !N7.length ? ' (' + (d.rainSource === 'Your gauge' ? 'your station' : 'airport') + ')' : ''}</span> · <span class="acc">lake${N7.length ? '' : ' change'}</span>${N7.length ? ` · <span style="color:var(--near)">${nName}</span>` : ''}</div>
       <div class="row between" style="margin-top:14px"><div class="lab">Water balance · last 30 days</div><div class="lab">${R._wbHead || ''}</div></div>
       <div style="min-height:0">${chart(680, 400, 56)}</div>
       <div style="min-height:0;display:flex;flex-direction:column">${R._wb || '<div class="mut" style="font-size:22px">Shows when a weather station is set up</div>'}</div></div>`;
-    $('a-lake').innerHTML = `<div class="card"><div class="lab">Lake now</div><div class="num" style="font-size:72px">${last.ft.toFixed(2)} <small class="mut" style="font-size:32px">${esc(d.units)}</small></div><div class="acc">${rel}</div><div style="font-size:21px;white-space:nowrap">${chg >= 0 ? 'Up' : 'Down'} ${Math.abs(chg).toFixed(1)} in this week · ${rainTot.toFixed(2)} in rain</div></div>
-      <div class="card"><div class="lab">Inches vs average</div><div style="height:230px">${gauge(288, 230, true) || '<div class="err">Range history is still building</div>'}</div><div class="mut" style="font-size:20px">${esc(note)}</div></div>${R._hard || ''}`;
+    $('a-lake').innerHTML = `<div class="card"><div class="lab">${quiet ? 'Last read ' + when : 'Lake now'}</div><div class="num" style="font-size:72px">${last.ft.toFixed(2)} <small class="mut" style="font-size:32px">${esc(d.units)}</small></div><div class="acc">${rel}</div><div style="font-size:21px;white-space:nowrap">${quiet ? `${rainTot.toFixed(2)} in rain this week` : `${chg >= 0 ? 'Up' : 'Down'} ${Math.abs(chg).toFixed(1)} in this week · ${rainTot.toFixed(2)} in rain`}</div>${nLast ? `<div style="font-size:21px;line-height:1.25;color:var(--near)">${nSince == null ? `${nName} ${(nLast.ft - d.near.off).toFixed(2)} ${esc(d.units)}` : `${nName} ${sign(nSince)} in since, so about ${nLast.ft.toFixed(2)} here`}</div>` : ''}</div>
+      <div class="card"><div class="lab">Inches vs average</div><div style="height:${nLast ? 195 : 230}px">${gauge(288, nLast ? 195 : 230, true) || '<div class="err">Range history is still building</div>'}</div><div class="mut" style="font-size:20px">${esc(note)}</div></div>${R._hard || ''}`;
   },
   // Water balance, wind rose, dew point and rain intensity for the same 30 days.
   wx2() {
@@ -751,6 +762,7 @@ const R = {
     const LY = new Map(((S.lakeyear && S.lakeyear.days) || []).map((x) => [x.date, x.avg])), prev = (dt) => new Date(Date.parse(dt + 'T12:00') - 86400000).toLocaleDateString('en-CA');
     const lk0 = LY.get(prev(D[0].date)) ?? LY.get(D[0].date), lakeRun = lk0 == null ? null : D.map((x) => (LY.has(x.date) ? (LY.get(x.date) - lk0) * 12 : null));
     const lkVals = (lakeRun || []).filter((v) => v != null), lkNet = lkVals.length ? lkVals[lkVals.length - 1] : null;
+    const lkAt = lkNet == null ? n - 1 : lakeRun.lastIndexOf(lkNet), netAt = run[lkAt][2], thru = lkAt < n - 2 ? ` by ${md(D[lkAt].date)}` : ''; // a gauge that stopped is compared with the rain up to then
     R._wbHead = lkNet != null && hasEt ? `<span style="color:#4fd1c5">Lake ${lkNet >= 0 ? '+' : '−'}${Math.abs(lkNet).toFixed(1)} in</span> · <span class="${net >= 0 ? 'good' : 'bad'}">Net ${net >= 0 ? '+' : '−'}${Math.abs(net).toFixed(1)} in</span>` : R._wbHead;
     { const top = Math.max(cr, ...lkVals, 0.5) * 1.08, bot = Math.min(hasEt ? -Math.max(ce, 0.2) * 1.15 : 0, ...lkVals.map((v) => v * 1.08));
       const W = 680, H = 400, L = 56, X = (i) => L + (W - L - 12) / n * (i + 0.5), Yb = (v) => 16 + (top - v) / (top - bot) * (H - 56);
@@ -759,7 +771,7 @@ const R = {
       const lab = D.map((x, i) => (i % 7 === 6 ? `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="20" fill="var(--mut)">${md(x.date)}</text>` : '')).join('');
       const wk = D.slice(-7).reduce((a, x) => a + (x.rain || 0), 0);
       R._wb = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;flex:1;min-height:0">${tk}${f(0, 'var(--acc2)')}${hasEt ? f(1, 'var(--acc)') : ''}<path d="${p(0)}" fill="none" stroke="var(--acc2)" stroke-width="4"/>${hasEt ? `<path d="${p(1)}" fill="none" stroke="var(--acc)" stroke-width="4"/><path d="${p(2)}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-dasharray="7 6"/>` : ''}${lakeRun ? `<path d="${lakeRun.map((v, i) => (v == null ? '' : (i && lakeRun[i - 1] != null ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Yb(v).toFixed(1))).join('')}" fill="none" stroke="#4fd1c5" stroke-width="5"/>` : ''}${lab}</svg>
-        <div class="row" style="font-size:21px;gap:20px"><span style="color:var(--acc2)">Rain in ${cr.toFixed(2)}</span>${hasEt ? `<span class="acc">Evaporation −${ce.toFixed(2)}</span>` : ''}<span>Last 7 days ${wk.toFixed(2)} in</span></div>${lkNet != null && hasEt ? `<div style="font-size:21px"><span style="color:#4fd1c5">Lake ${lkNet >= 0 ? 'rose' : 'fell'} ${Math.abs(lkNet).toFixed(1)} in</span> · ${Math.abs(lkNet - net) < 0.5 ? 'about what rain minus evaporation explains' : `${Math.abs(lkNet - net).toFixed(1)} in ${lkNet > net ? 'more than rain minus evaporation (runoff in)' : 'less than rain minus evaporation (outflow, seepage)'}`}</div>` : ''}`; }
+        <div class="row" style="font-size:21px;gap:20px"><span style="color:var(--acc2)">Rain in ${cr.toFixed(2)}</span>${hasEt ? `<span class="acc">Evaporation −${ce.toFixed(2)}</span>` : ''}<span>Last 7 days ${wk.toFixed(2)} in</span></div>${lkNet != null && hasEt ? `<div style="font-size:21px"><span style="color:#4fd1c5">Lake ${lkNet >= 0 ? 'rose' : 'fell'} ${Math.abs(lkNet).toFixed(1)} in${thru}</span> · ${Math.abs(lkNet - netAt) < 0.5 ? 'about what rain minus evaporation explains' : `${Math.abs(lkNet - netAt).toFixed(1)} in ${lkNet > netAt ? 'more than rain minus evaporation (runoff in)' : 'less than rain minus evaporation (outflow, seepage)'}`}</div>` : ''}`; }
     { const W = 288, H = 70, X = (i) => (W / n) * (i + 0.5), Y = (v) => H - 4 - v / rMax * (H - 12);
       R._hard = `<div class="card"><div class="lab">Hardest rain · 30 days</div><div class="num" style="font-size:40px">${Math.max(...rv) > 0 ? Math.max(...rv).toFixed(2) + ' <small class="mut" style="font-size:22px">in/hr on ' + md(hardest.date) + '</small>' : 'No rain'}</div><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px">${rv.map((v, i) => (v > 0 ? `<rect x="${X(i) - 3.5}" y="${Y(v)}" width="7" height="${Math.max(2, Y(0) - Y(v))}" fill="var(--acc2)"/>` : '')).join('')}<path d="M0 ${H - 4}H${W}" stroke="var(--line)"/></svg></div>`; }
     // 1. today's wind, hour by hour, with yesterday ghosted ahead of now (like the Today page)

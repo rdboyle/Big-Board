@@ -57,6 +57,11 @@ configuration:
   lake_gauge:
     name: Lake or river gauge
     description: National Water Prediction Service gauge code, such as PTTP1, from water.noaa.gov. Adds the lake screen.
+  lake_near_name:
+    name: Second lake name
+  lake_near_gauge:
+    name: Second lake gauge
+    description: Optional. The gauge of a lake close by, drawn over the first and used to fill in when the first stops reporting.
   sports_calendar_rss:
     name: Team calendar feed
     description: A school athletics site's calendar feed, usually https://<site>/calendar.ashx/calendar.rss. Adds the sports screen.

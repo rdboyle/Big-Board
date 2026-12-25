@@ -80,6 +80,8 @@ Pick your launch sites on the settings page. Launches from them lead the Space p
 
 **Gauge:** the code from water.noaa.gov, such as `PTTP1`. Give it a name to show. Rain comes from your Davis station once it has a week of history, otherwise from your airport.
 
+**Second lake:** optional, the gauge of a lake close by. It is drawn over the first, shifted to line up where both last reported, because two lakes rarely sit at the same height. If the first gauge goes 6 hours without a reading, the page shows when it last reported and how far the second lake has moved since. Pick one that rises and falls with yours.
+
 ### Sports
 
 - **Team calendar feed:** many schools' athletics sites publish one at `https://<site>/calendar.ashx/calendar.rss` (for example `https://seminoles.com/calendar.ashx/calendar.rss`). Open that address in a browser first to check it exists.
