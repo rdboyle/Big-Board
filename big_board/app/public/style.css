@@ -2,6 +2,7 @@
 *{box-sizing:border-box}
 body{--data:var(--disp);--name:1} /* --data is for map labels, tables, the ticker, and flight and airport codes; --name scales team names. A theme with an ornate or wide --disp sets its own */
 html,body{margin:0;height:100%;background:var(--bg);overflow:hidden}
+body{position:relative} /* so the board, laid out at 1920 wide, is clipped here; otherwise tablets and phones widen the page to fit it */
 #stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;padding:40px;display:flex;flex-direction:column;gap:24px;background:var(--bg);color:var(--ink);font:24px/1.3 var(--body);transform-origin:center}
 header{height:72px;position:relative;display:flex;align-items:center;justify-content:space-between;flex:none}
 header .left{display:flex;align-items:center;gap:22px}

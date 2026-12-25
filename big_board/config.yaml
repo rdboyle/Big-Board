@@ -1,5 +1,5 @@
 name: Big Board
-version: "0.4.7"
+version: "0.4.8"
 slug: big_board
 description: A wall display for a TV or spare screen. Weather, planes overhead, airport conditions, radar, tides, a lake gauge and your team's schedule.
 url: https://github.com/rdboyle/big-board

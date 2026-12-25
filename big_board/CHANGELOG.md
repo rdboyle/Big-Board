@@ -1,9 +1,10 @@
 # Changelog
 
-## Next
+## 0.4.8
 
 - Tablets and phones have Main, Weather and Sports buttons under the board, so the channels can be reached without a remote or keyboard. TVs look the same as before
 - The two bars under the current temperature show the coldest and warmest temperatures for the date at their ends
+- Opened at its own address on a tablet or phone, the board now fits the screen instead of running off the edges
 
 ## 0.4.7
 
