@@ -1453,7 +1453,7 @@ const loopSource = () => cached('loopsource', 45, async () => {
 
 // ---------- the climate station's full record (often 80+ years), for "how unusual is today" ----------
 // Pulled once from the NOAA regional climate centers (ACIS) and kept in data/climate.json.
-// For each calendar day it stores the record high and low with their years, and the spread of
+// For each calendar day it stores the record high and low with their years, the coldest high and warmest low, and the spread of
 // highs and lows across every year (using the 3 days either side as well, to smooth it).
 const CLIM = path.join(DATA, 'climate.json');
 async function climate() {
@@ -1461,7 +1461,7 @@ async function climate() {
   return cached('climate', 86400, async () => {
     let c = null;
     try { c = JSON.parse(fs.readFileSync(CLIM, 'utf8')); } catch (e) { /* not built yet */ }
-    if (!c || Date.now() - Date.parse(c.built) > 30 * 86400000) {
+    if (!c || !('hMin' in (Object.values(c.days)[0] || {})) || Date.now() - Date.parse(c.built) > 30 * 86400000) { // files built by older versions lack hMin
       try {
         const r = await fetch('https://data.rcc-acis.org/StnData', { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: CFG.climateStation, sdate: 'por', edate: 'por', elems: [{ name: 'maxt' }, { name: 'mint' }] }), signal: AbortSignal.timeout(60000) });
         if (!r.ok) throw new Error('climate service said ' + r.status);
@@ -1473,7 +1473,7 @@ async function climate() {
           if (new Date(Date.UTC(2000, m - 1, d)).getUTCMonth() !== m - 1) continue;
           const k = doyOf(m, d); if (!hi[k].length || !lo[k].length) continue;
           const rh = hi[k].reduce((p, q) => (q[0] >= p[0] ? q : p)), rl = lo[k].reduce((p, q) => (q[0] <= p[0] ? q : p));
-          byDay[`${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`] = { rh: rh[0], rhY: rh[1], rl: rl[0], rlY: rl[1], hq: quant(k, hi), lq: quant(k, lo) };
+          byDay[`${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`] = { rh: rh[0], rhY: rh[1], rl: rl[0], rlY: rl[1], hMin: Math.min(...hi[k].map((x) => x[0])), lMax: Math.max(...lo[k].map((x) => x[0])), hq: quant(k, hi), lq: quant(k, lo) };
         }
         c = { built: new Date().toISOString(), station: j.meta && j.meta.name, from: j.data[0][0].slice(0, 4), days: byDay };
         try { fs.mkdirSync(path.dirname(CLIM), { recursive: true }); fs.writeFileSync(CLIM, JSON.stringify(c)); } catch (e) { /* optional */ }

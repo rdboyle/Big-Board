@@ -3,6 +3,7 @@
 ## Next
 
 - Tablets and phones have Main, Weather and Sports buttons under the board, so the channels can be reached without a remote or keyboard. TVs look the same as before
+- The two bars under the current temperature show the coldest and warmest temperatures for the date at their ends
 
 ## 0.4.7
 
