@@ -14,7 +14,7 @@ function buildChannels() {
   const own = ['today', 'wx', 'wx2', 'lake'].filter(has);
   // which category each page sits under; pages of one category stay together
   const G = (o) => Object.fromEntries(Object.entries(o).flatMap(([n, ids]) => ids.map((id) => [id, n]))), together = (c) => { const order = Object.values(c.groups).filter((g, i, a) => a.indexOf(g) === i), at = (s) => order.indexOf(c.groups[s[0]]); return { ...c, list: c.list.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]) }; };
-  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN, groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['sports'] }) },
+  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN, groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['spover', 'sports'] }) },
     { id: 'weather', name: 'Weather', list: [...pick('wradar', 'whour', 'walert'), ...pick(...own), ...(CFG.hasYear ? pick('wyear') : [])], groups: G({ Now: ['wradar', 'whour', 'walert', 'today'], History: ['wx', 'wx2', 'lake', 'wyear'] }) },
     { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'My teams': ['spover', 'spgame', 'sports'], Scores: LG }) }].map(together);
 }
@@ -64,7 +64,7 @@ function startChannels() {
   const r = CFG.region, m = $('s-wradar');
   m.innerHTML = `<div class="map" id="m-wradar"><img class="full" src="img/base-region" alt=""><div id="loop"></div><img class="full lines" src="img/lines-region" alt=""><svg class="full" id="wr-over" viewBox="0 0 1480 880"></svg><div id="wr-time" class="num"></div><div id="wr-note"></div></div><aside id="a-wradar"></aside>`;
   every('alerts', 60); every('hourly', 900); if (CFG.hasYear) every('wxyear', 21600);
-  loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
+  loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); else if (CFG.screens.includes('spover')) load('overview'); }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
   loadLoop(); setInterval(loadLoop, 60000); setInterval(stepLoop, 450);
 }
 

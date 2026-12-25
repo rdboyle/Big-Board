@@ -64,6 +64,8 @@ All free, and nothing needs an account except your own WeatherLink station.
 | Satellite base maps | NASA GIBS |
 | Tides | NOAA CO-OPS (tidesandcurrents.noaa.gov) |
 | Lake and river levels | NOAA National Water Prediction Service |
+| Lake and river gauge search | Iowa State Mesonet |
+| Town and address search | Open-Meteo, US Census Bureau |
 | Records and normals | NOAA Regional Climate Centers (ACIS) |
 | Planes | your own ADS-B receiver, or the community networks adsb.fi and adsb.lol |
 | Your weather station | Davis WeatherLink v2 API (your own key) |

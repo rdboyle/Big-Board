@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.7
+
+- The Sports overview, with a card for each team you follow, now takes a turn on the Main channel too. Untick it under Pages on the settings page to leave it out
+- Settings has a Theme page: pick from pictures of all six, and the choice goes to every screen. The Christmas lights and snow can each be turned off. A `?theme=` in a screen's address still wins on that screen, and themes chosen before with the T key stay until one is saved
+- Everything on the Configuration tab can now be set on the settings page. New there: tidal current stations, places added by their coordinates, your own names for places, clocks and tide stations, and clearing the home location to go back to Home Assistant's
+- Weather elsewhere can be searched by street address as well as by town. An address shows as its town on the board, and the name can be changed
+- Lakes and rivers can be searched by name, town or address on the settings page, nearest first, instead of looking up a gauge code
+- Settings can choose the channel the board starts on
+- The ticker's team search covers schools without football, and the ticker can be previewed from the settings page
+- When a setting needs fixing at startup, the board leads to its settings page instead of the Configuration tab
+- What is on the Configuration tab still works. A copy is now kept with the board's own settings, so the tab can be emptied in a later version without losing anything
+- Fixed: with a lake gauge, the year of past levels could fail to load, which left the averages and ranges covering only the last few weeks. It now comes from the same archive as the year chart, and is asked for again every 15 minutes until it arrives
+
 ## 0.4.6
 
 - Water: a second lake close by can be drawn over the first, lined up where both last reported. Set its name and gauge under Lake and tides on the settings page

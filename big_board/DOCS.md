@@ -16,9 +16,9 @@ The board has three channels: **Main**, **Weather** and **Sports**. These keys w
 - **Up or down:** open the menu. In the menu, left and right pick the channel, up and down pick the page, and Select goes there. Back closes it. Left alone for a few seconds, it goes to the page you moved to.
 - **Select, Enter, Space or Play/Pause:** pause on a page, or carry on.
 - **Back or Escape:** return to Main.
-- **T** on a keyboard changes the theme.
+- **T** on a keyboard tries the next theme on that screen. Once a theme is saved in settings, the board goes back to it when the page reloads.
 
-To open on a channel, add `?channel=weather` or `?channel=sports` to the address. New-plane alerts only take over the Main channel.
+The settings page picks the channel the board starts on. To start one screen somewhere else, add `?channel=main`, `?channel=weather` or `?channel=sports` to its address. New-plane alerts only take over the Main channel.
 
 ## Settings
 
@@ -26,16 +26,20 @@ The easiest way to set up the board is its own settings page. Open Big Board **f
 
 The page only opens through the sidebar, so your Home Assistant login protects it. The address on port 8787 has no login, so it shows the board but refuses settings. Saved keys and private calendar links are never shown again.
 
-What you save there is kept in this add-on's folder, is included in backups, and wins over the Configuration tab. The Configuration tab still works for anything you haven't changed on the settings page, and is described below.
+What you save there is kept in this add-on's folder, is included in backups, and wins over the Configuration tab. Everything on the Configuration tab can be set there too. The tab still works for anything you haven't changed on the settings page, and is described below. A copy of it is kept in `configuration-tab.json` in the same folder.
 
 Everything is optional. Leave a field blank to use the automatic choice.
+
+### Theme
+
+On the settings page only. Pick Navy, Sectional, Almanac, E-ink, Split-flap or Christmas from their pictures, and every screen changes when you save. The Christmas lights and snow each have their own switch. To give one screen a different theme, add `?theme=` and `dark` (Navy), `sectional`, `almanac`, `eink`, `splitflap` or `christmas` to its address.
 
 ### Where and when
 
 - **Home name, latitude, longitude:** taken from Home Assistant if blank.
 - **Airport:** the four-letter code of the airport whose report you want (KDEN, KSFO). Blank picks the nearest one with a weather station.
 - **Default seconds per screen:** how long each screen shows. Home gets twice this unless you set it below.
-- **Screen times:** a list of screens with their own time in seconds. Set a screen to `0` to take it out of the rotation. Screens are `home`, `planes`, `metars`, `delays`, `space`, `radar`, `tides`, `today`, `month`, `wind`, `water` and `sports` (the older names `water_wind` and `lake` still work for Wind and Water). For example:
+- **Screen times:** a list of screens with their own time in seconds. Set a screen to `0` to take it out of the rotation. Screens are `home`, `planes`, `metars`, `delays`, `space`, `radar`, `tides`, `today`, `month`, `wind`, `water`, `overview` (your teams) and `sports` (the older names `water_wind` and `lake` still work for Wind and Water). For example:
 
   ```yaml
   - screen: home
@@ -78,7 +82,7 @@ Pick your launch sites on the settings page. Launches from them lead the Space p
 
 ### Lake or river
 
-**Gauge:** the code from water.noaa.gov, such as `PTTP1`. Give it a name to show. Rain comes from your Davis station once it has a week of history, otherwise from your airport.
+On the settings page, search by the name of the lake, or by a town or address to see the gauges around it, lakes first. On the Configuration tab, **Gauge** is the code from water.noaa.gov, such as `PTTP1`. Give it a name to show. Rain comes from your Davis station once it has a week of history, otherwise from your airport.
 
 **Second lake:** optional, the gauge of a lake close by. It is drawn over the first, shifted to line up where both last reported, because two lakes rarely sit at the same height. If the first gauge goes 6 hours without a reading, the page shows when it last reported and how far the second lake has moved since. Pick one that rises and falls with yours.
 
@@ -90,13 +94,13 @@ Pick your launch sites on the settings page. Launches from them lead the Space p
 - **ESPN team ID:** the number in the team's ESPN address (`espn.com/college-football/team/_/id/52/...` is 52). Adds live scores for football, basketball, baseball, softball, soccer and volleyball.
 - **Home city:** games played here are marked HOME. Blank works it out from the calendar.
 
-With an ESPN team ID, a score ticker runs along the bottom of every screen during a live game, and the sports screen shows a box score: line score, win probability, leaders and team stats. Between games it shows the last result. To preview the ticker without a game on, open the board with `?mock=live` (or `?mock=live2` for two games) at the end of its address.
+With an ESPN team ID, a score ticker runs along the bottom of every screen during a live game, and the sports screen shows a box score: line score, win probability, leaders and team stats. Between games it shows the last result. To preview the ticker without a game on, choose **See the ticker with a pretend game** under Teams on the settings page, or open the board with `?mock=live` (or `?mock=live2` for two games) at the end of its address.
 
-**The Sports channel** has its own pages. **Overview** has a card for each team you follow, with its live score, last result and next game. The game page has the full team and player stats for the game that is on, or the latest one. Then come scoreboards for the leagues you choose. Pick teams and scoreboards on the settings page. Some college sports only have scores, not full stats.
+**The Sports channel** has its own pages. **Overview** has a card for each team you follow, with its live score, last result and next game. It also takes a turn on the Main channel, unless you untick **Sports overview** under Pages on the settings page. The game page has the full team and player stats for the game that is on, or the latest one. Then come scoreboards for the leagues you choose. Pick teams and scoreboards on the settings page. Some college sports only have scores, not full stats.
 
 ### Elsewhere and trips
 
-- **Elsewhere:** places to show current weather for, each with a name, latitude and longitude. A place far above or below its nearest weather station (a mountain town) shows the forecast temperature for the place, marked ≈.
+- **Elsewhere:** places to show current weather for. On the settings page, search for a town or type a street address (number, street and town); on the Configuration tab, give a name, latitude and longitude. What you type is sent to Open-Meteo (towns) and the US Census Bureau (addresses), neither of which needs a key. An address goes on the board as its town unless you type another name. A place far above or below its nearest weather station (a mountain town) shows the forecast temperature for the place, marked ≈.
 - **Calendars for trips:** events in the next 30 days with a location more than 50 miles from home add that place, its dates and its forecast to the Elsewhere tile. Only the place and dates are shown, never the event's title. Online-meeting links are ignored. Each entry is either:
   - a Home Assistant calendar, such as `calendar.personal`. Add your Google accounts under Settings, Devices & services, **Google Calendar** first (once per account), then list each calendar here.
   - a private iCal address. In Google Calendar on the web, open the calendar's Settings, then **Secret address in iCal format**. Anyone with this address can read the calendar, so keep it private.

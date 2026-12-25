@@ -5,7 +5,7 @@ const S = {};            // latest data per feed
 let CFG = null;
 // The chance of rain has its own column, so the wording that repeats it is dropped to keep the text short.
 const shortSky = (t) => (t || '').replace(/\b(Slight Chance|Chance|Likely|Isolated|Scattered)\b ?/g, '').replace(/Thunderstorms/g, 'T-storms').replace(/ And /g, ' and ').replace(/ then /g, ', then ').replace(/\s+/g, ' ').trim();
-const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['sports', 'Sports']];
+const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['spover', 'Overview'], ['sports', 'Sports']];
 let SCREENS = ALL_SCREENS, SCREENS_MAIN = ALL_SCREENS; // SCREENS is the channel on now; see channels.js
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
@@ -1006,9 +1006,9 @@ function tick() {
 }
 function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = `translate(-50%,-50%) scale(${s})`; }
 // The Christmas theme's string of lights along the top edge and the snow falling over the page. Nothing is on the page in other themes.
-function festive(on) {
+function festive({ lights: wantLights, snow: wantSnow }) {
   for (const id of ['lights', 'snow']) if ($(id)) $(id).remove();
-  if (!on) return;
+  if (!wantLights && !wantSnow) return;
   const COLORS = ['#ff4d42', '#ffc83d', '#3fd46b', '#4aa8ff', '#fff1cf'], SWAG = 240, STEP = 48;
   let wire = 'M0 1', caps = ''; const lit = COLORS.map(() => '');
   for (let x = 0; x < 1920; x += SWAG) wire += `q${SWAG / 2} 16 ${SWAG} 0`;
@@ -1026,9 +1026,10 @@ function festive(on) {
     const near = Math.random() ** 1.6, size = 7 + near * 12, secs = rnd(17, 23) - near * 7, sway = () => rnd(-45, 45).toFixed(0) + 'px';
     return `<i style="left:${rnd(0, 1920).toFixed(0)}px;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;opacity:${(0.4 + near * 0.45).toFixed(2)};animation-duration:${secs.toFixed(1)}s;animation-delay:${rnd(-secs, 0).toFixed(1)}s;--a:${sway()};--b:${sway()};--c:${sway()}"></i>`;
   }).join('');
-  $('stage').insertAdjacentHTML('beforeend', `<div id="lights">${lights}</div><div id="snow">${snow}</div>`);
+  $('stage').insertAdjacentHTML('beforeend', (wantLights ? `<div id="lights">${lights}</div>` : '') + (wantSnow ? `<div id="snow">${snow}</div>` : ''));
 }
-function setTheme(t) { if (!THEMES.includes(t)) t = 'dark'; document.body.className = t === 'dark' ? '' : 't-' + t; try { localStorage.setItem('theme', t); } catch (e) { /* private window */ } festive(t === 'christmas'); }
+// A theme saved in settings is for every screen, so it isn't also remembered here; T then only tries one until the page reloads.
+function setTheme(t) { if (!THEMES.includes(t)) t = 'dark'; document.body.className = t === 'dark' ? '' : 't-' + t; if (!CFG.theme.name) try { localStorage.setItem('theme', t); } catch (e) { /* private window */ } festive(t === 'christmas' ? CFG.theme : {}); }
 addEventListener('resize', fit);
 addEventListener('keydown', (e) => {
   if (!CFG || !CFG.setup.done) return;
@@ -1050,18 +1051,19 @@ document.addEventListener('click', (e) => { const el = e.target.closest && e.tar
 function setupScreen({ error, kind, who }) {
   const cap = (t) => esc(t[0].toUpperCase() + t.slice(1));
   const [head, text] = !error ? ['Getting set up…', '']
-    : kind === 'setting' ? ['Check a setting', cap(error) + '.<br>Fix it on the add-on\'s Configuration tab, then restart the add-on.']
+    : kind === 'setting' ? ['Check a setting', cap(error) + '.<br>' + (CFG.canEdit ? 'Choose Settings at the bottom left to fix it.' : 'To fix it, open Big Board from the Home Assistant sidebar and choose Settings.')]
     : kind === 'wait' ? ['Waiting for ' + esc(who), 'It isn\'t answering yet. Your settings don\'t need changing.<br>Big Board keeps trying and will start by itself. If this lasts more than a few minutes, check the internet connection.']
     : ['Setup hit a problem', cap(error) + '.<br>Big Board keeps trying. The add-on\'s log has more.'];
   $('screens').innerHTML = `<div class="tile" style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:22px"><div class="num" style="font-size:96px">Big Board</div><div style="font-size:48px">${head}</div><div class="mut" style="font-size:34px;line-height:1.4;max-width:1200px">${text}</div></div>`;
 }
+function gear() { if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<a id="gear" href="settings.html" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg> Settings</a>'); }
 (async function start() {
   fit();
   CFG = await (await fetch('api/config')).json();
   if (CFG.adsb && CFG.adsb.alertSeconds != null) ALERT_MS = CFG.adsb.alertSeconds * 1000;
   // first run: the server is still working out location, airport and so on (or something needs setting)
   if (!CFG.setup.done) {
-    $('nav').innerHTML = ''; $('glass').style.display = 'none';
+    $('nav').innerHTML = ''; $('glass').style.display = 'none'; gear();
     setupScreen(CFG.setup); tick(); onTheSecond(tick);
     // keep the message current, and open the board as soon as setup finishes
     setInterval(async () => { try { const c = await (await fetch('api/config')).json(); if (c.setup.done || c.rev !== CFG.rev) location.reload(); else setupScreen(c.setup); } catch (e) { /* the server is restarting */ } }, 5000);
@@ -1075,11 +1077,11 @@ function setupScreen({ error, kind, who }) {
   const rgb = (h) => { const m = h.replace('#', '').match(/^(..)(..)(..)$/); return m ? m.slice(1).map((x) => parseInt(x, 16)).join(',') : '47,74,109'; };
   document.documentElement.style.setProperty('--team-rgb', rgb(CFG.sports.color));
   const q = new URLSearchParams(location.search); let saved = null; try { saved = localStorage.getItem('theme'); } catch (e) { /* ignore */ }
-  setTheme(q.get('theme') || saved || 'dark');
-  const wantCh = CHANS.findIndex((c) => c.id === q.get('channel')); if (wantCh > 0) { chan = wantCh; SCREENS = CHANS[chan].list; }
+  setTheme(q.get('theme') || CFG.theme.name || saved || 'dark');
+  const wantCh = CHANS.findIndex((c) => c.id === (q.get('channel') || (q.has('screen') ? 'main' : CFG.startChannel))); if (wantCh > 0) { chan = wantCh; SCREENS = CHANS[chan].list; }
   if (q.has('screen')) { const want = q.get('screen') === 'fsu' ? 'sports' : q.get('screen'); current = Math.max(0, SCREENS.findIndex((s) => s[0] === want)); paused = true; }
   else resumeAt();
-  if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<a id="gear" href="settings.html" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg> Settings</a>');
+  gear();
   flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); onTheSecond(tick);
   startChannels();
   every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 21600); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
