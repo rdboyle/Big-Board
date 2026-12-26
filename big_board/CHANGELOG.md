@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.11
 
 - Fixed: with several screens open, each could ask the plane network at the same moment. adsb.fi allows one request a second, so it refused, and the backup's 500 requests a day were soon gone. All screens now share one read
 - When adsb.fi refuses or fails it is tried again after 10 seconds instead of a minute. The backup, adsb.lol, is read every 30 seconds, and less often once half its day is used, so it lasts until its reset. Planes stay on the map for up to 5 minutes when nothing newer can be had, with their age shown
