@@ -5,7 +5,7 @@ const S = {};            // latest data per feed
 let CFG = null;
 // The chance of rain has its own column, so the wording that repeats it is dropped to keep the text short.
 const shortSky = (t) => (t || '').replace(/\b(Slight Chance|Chance|Likely|Isolated|Scattered)\b ?/g, '').replace(/Thunderstorms/g, 'T-storms').replace(/ And /g, ' and ').replace(/ then /g, ', then ').replace(/\s+/g, ' ').trim();
-const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['splive', 'Live'], ['spover', 'Overview'], ['sports', 'Sports']];
+const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['splive', 'Live'], ['spover', 'Overview'], ['spteam', 'In season'], ['sports', 'Sports']];
 let SCREENS = ALL_SCREENS, SCREENS_MAIN = ALL_SCREENS; // SCREENS is the channel on now; see channels.js
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
@@ -945,7 +945,7 @@ function show() {
   drawNav(alerting); touchBarMark();
 }
 // How long a screen stays: its own time if one is set, otherwise the default (twice the default for Home).
-const screenMs = (id) => 1000 * ((CFG.screenSeconds || {})[id] || CFG.rotateSeconds * (id === 'home' || id === 'wradar' ? 2 : 1));
+const screenMs = (id) => 1000 * ((CFG.screenSeconds || {})[id.replace(/^spteam-.*/, 'spteam')] || CFG.rotateSeconds * (id === 'home' || id === 'wradar' ? 2 : 1));
 // Top right: the categories, and under them the pages of the one that is on. The board goes through a category's pages, then on to the next.
 const groupOf = (s) => (CHANS[chan].groups || {})[s[0]] || s[1];
 const navPages = (g, on) => { const l = SCREENS.map((s, i) => [s, i]).filter(([s]) => groupOf(s) === g); return l.length < 2 ? '' : l.map(([s, i]) => `<span data-i="${i}" class="${i === on ? 'on' : ''}">${esc(s[1])}</span>`).join(''); };

@@ -14,15 +14,19 @@ function buildChannels() {
   const own = ['today', 'wx', 'wx2', 'lake'].filter(has);
   // which category each page sits under; pages of one category stay together
   const G = (o) => Object.fromEntries(Object.entries(o).flatMap(([n, ids]) => ids.map((id) => [id, n]))), together = (c) => { const order = Object.values(c.groups).filter((g, i, a) => a.indexOf(g) === i), at = (s) => order.indexOf(c.groups[s[0]]); return { ...c, list: c.list.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]) }; };
-  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN.filter((s) => s[0] !== 'splive' || liveShows()), groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['splive', 'spover', 'sports'] }) },
+  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN.filter((s) => s[0] !== 'splive' || liveShows()).flatMap((s) => (s[0] === 'spteam' ? teamPages() : [s])), groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['splive', 'spover', ...teamPages().map((s) => s[0]), 'sports'] }) },
     { id: 'weather', name: 'Weather', list: [...pick('wradar', 'whour', 'walert'), ...pick(...own), ...(CFG.hasYear ? pick('wyear') : [])], groups: G({ Now: ['wradar', 'whour', 'walert', 'today'], History: ['wx', 'wx2', 'lake', 'wyear'] }) },
-    { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'On now': ['splive'], 'My teams': ['spover', 'spgame', 'sports'], Scores: LG }) }].map(together);
+    { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'On now': ['splive'], 'My teams': ['spover', ...teamPages().map((s) => s[0]), 'spgame', 'sports'], Scores: LG }) }].map(together);
 }
 // The Live page is in the list while games are on. It is not pulled out from under anyone looking at it: it goes once the board moves on.
 const liveShows = () => !S.live || S.live.count > 0 || (!!SCREENS[current] && SCREENS[current][0] === 'splive');
+// a page for each sport the main team has in season; before the first answer there are none
+const TEAM_TAB = { cfb: 'Football', cbb: "Men's", wcbb: "Women's", cbase: 'Baseball', csoft: 'Softball', wsoc: "Women's", msoc: "Men's", vball: 'Volleyball' };
+let inSeason = [];
+const teamPages = () => { const T = inSeason; return T.map((t) => ['spteam-' + t.league, t.kind === 'basketball' || t.kind === 'soccer' ? (T.filter((x) => x.kind === t.kind).length > 1 ? TEAM_TAB[t.league] + ' ' : '') + t.kind[0].toUpperCase() + t.kind.slice(1) : TEAM_TAB[t.league]]); };
 // leagues with nothing on now, coming up or just finished are left out
 function sportsList(pick) {
-  const l = pick(...(liveShows() ? ['splive'] : []), ...(CFG.hasTeams ? ['spover', 'spgame'] : []), ...LG.filter((k) => !S['scores-' + k] || (S['scores-' + k].games || []).length), 'sports');
+  const l = [...pick(...(liveShows() ? ['splive'] : []), ...(CFG.hasTeams ? ['spover'] : [])), ...teamPages(), ...pick(...(CFG.hasTeams ? ['spgame'] : []), ...LG.filter((k) => !S['scores-' + k] || (S['scores-' + k].games || []).length), 'sports')];
   return l.length ? l : [['spover', 'Overview']];
 }
 function setChannel(n, screen) {
@@ -66,7 +70,7 @@ function touchBar() {
 }
 function touchBarMark() { document.querySelectorAll('#chanbar [data-c]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.c === chan)); }
 let scoresAt = 0;
-function loadScores(now) { if (!now && Date.now() - scoresAt < 25000) return; scoresAt = Date.now(); load('live'); LG.forEach((k) => load('scores-' + k)); if (CFG.hasTeams) { load('overview'); load('game'); } }
+function loadScores(now) { if (!now && Date.now() - scoresAt < 25000) return; scoresAt = Date.now(); load('live'); LG.forEach((k) => load('scores-' + k)); if (CFG.hasTeams) { load('overview'); load('game'); load('season'); } }
 // a league that empties or fills changes the page list, and so does the Live page, on Main too; the page on screen stays put
 function refreshSports() {
   const c = CHANS.find((x) => x.id === 'sports'); if (!c) return;
@@ -80,7 +84,7 @@ function startChannels() {
   const r = CFG.region, m = $('s-wradar');
   m.innerHTML = `<div class="map" id="m-wradar"><img class="full" src="img/base-region" alt=""><div id="loop"></div><img class="full lines" src="img/lines-region" alt=""><svg class="full" id="wr-over" viewBox="0 0 1480 880"></svg><div id="wr-time" class="num"></div><div id="wr-note"></div></div><aside id="a-wradar"></aside>`;
   every('alerts', 60); every('hourly', 900); if (CFG.hasYear) every('wxyear', 21600);
-  loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); else { if (CFG.screens.includes('spover')) load('overview'); if (CFG.screens.includes('splive') && (onLive() || ++liveSkips % 4 === 0)) load('live'); } }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
+  loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); else { if (CFG.screens.includes('spover')) load('overview'); if (CFG.screens.includes('spteam') && (SCREENS[current][0].startsWith('spteam') || inSeason.some((t) => t.live))) load('season'); if (CFG.screens.includes('splive') && (onLive() || ++liveSkips % 4 === 0)) load('live'); } }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
   loadLoop(); setInterval(loadLoop, 60000); setInterval(stepLoop, 450);
 }
 
@@ -199,7 +203,7 @@ function untilGame(t, tba) {
   const m = Math.ceil((t - Date.now()) / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24);
   return m <= 0 ? 'Starting' : m < 60 ? m + ' min' : h < 48 ? `${h} h ${m % 60} min` : `${d} days ${h % 24} h`;
 }
-setInterval(() => document.querySelectorAll('#s-spover [data-until]').forEach((e) => { e.textContent = untilGame(+e.dataset.until, e.dataset.tba === '1'); }), 5000);
+setInterval(() => document.querySelectorAll('#s-spover [data-until],.spteam [data-until]').forEach((e) => { e.textContent = untilGame(+e.dataset.until, e.dataset.tba === '1'); }), 5000);
 // "College Football Playoff Quarterfinal at the Rose Bowl" is too long for a box: the round, then the bowl
 const gameNote = (n) => n.replace(/^College Football Playoff (.*?)(?: Game)?(?: at the (.*))?$/, (_, a, b) => 'Playoff ' + a + (b ? ' · ' + b : '')).replace(/^NCAA (?:Men's|Women's) Basketball Championship - /, 'NCAA · ').replace(/ Presented by .*/, '');
 // ---------- everything being played now, by sport ----------
@@ -235,6 +239,35 @@ function drawLive() {
   const card = (g) => `<div class="tile lv ${g.mine ? 'mine' : ''}"><div class="lv-top"><span class="${g.redZone ? 'bad' : 'acc'}">${esc(g.detail)}</span><span class="mut">${esc(!z.side && g.down ? g.down : g.league)}</span></div><div class="lv-teams">${team(g.away, g.home, g)}${team(g.home, g.away, g)}</div></div>`;
   el.innerHTML = `<div class="row between"><div class="lab acc">Live now · ${d.count} game${d.count === 1 ? '' : 's'}</div>${gone}<div class="lab">${livePages > 1 ? `${pg + 1} of ${livePages}` : ''}</div></div>
     <div class="lv-bands ${z.side ? 'side' : ''}" style="gap:${BAND_GAP}px;--lv-n:${z.name}px;--lv-p:${z.pts}px;--lv-s:${z.sub}px">${pages[pg].map((b) => `<div class="lv-band"><div class="lv-sport"><span class="acc">${sportIcon(b.sport, 40)}</span><div><div class="num">${esc(b.name)}</div><div class="mut">${b.total} on</div></div></div><div class="lv-grid" style="gap:${LIVE_GAP}px;grid-template-columns:repeat(${z.c},minmax(0,1fr));grid-auto-rows:${h}px">${b.games.map(card).join('')}</div></div>`).join('')}</div>`;
+}
+
+// ---------- a sport the main team has in season, all of it: schedule, season stats, leaders, conference table ----------
+R.season = () => {
+  if (S.season.error) return; // the pages already up stay as they were
+  inSeason = S.season.teams;
+  for (const t of inSeason) { const id = 'spteam-' + t.league; addScreen(id); $('s-' + id).classList.add('spteam'); $('s-' + id).innerHTML = teamPage(t); }
+  refreshSports();
+};
+const SEASON_ROWS = 16;
+const TEAM_SPORT = { cbb: "Men's basketball", wcbb: "Women's basketball", msoc: "Men's soccer", wsoc: "Women's soccer" };
+const nth = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+function teamPage(t) {
+  const L = t.live, N = t.next, C = t.conf, vs = (g) => (g.home || g.neutral ? 'vs ' : 'at ') + (g.rank ? '#' + g.rank + ' ' : '') + g.opp, res = (g) => (g.won ? 'W' : g.won === false ? 'L' : 'T');
+  const day = (g) => { const d = new Date(g.t); return `${d.toLocaleDateString('en-US', { month: 'short' })} ${d.getDate()}`; }, hour = (g) => new Date(g.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  const now = L ? `<div class="st-next"><div class="lab">● ${esc(L.detail)}</div><div class="st-opp">${esc(vs(L))}</div></div><div class="num st-big">${esc(L.us ?? 0)}–${esc(L.them ?? 0)}</div>`
+    : N ? `<div class="st-next"><div class="lab">Next · ${gameDay(N)}${N.tba ? '' : ', ' + time(N.t)}${N.tv ? ' · ' + esc(N.tv) : ''}</div><div class="st-opp">${esc(vs(N))}</div></div><div class="num st-big" data-until="${N.t}" data-tba="${N.tba ? 1 : 0}">${untilGame(N.t, N.tba)}</div>` : '';
+  const top = `<div class="hero st-top"><span style="color:#e6d3a3;display:flex">${sportIcon(t.leagueName, 76)}</span><div class="st-name"><div class="lab">${esc(TEAM_SPORT[t.league] || TEAM_TAB[t.league])}</div><div class="num">${esc(t.name)}</div></div>
+    <div class="st-rec"><div class="num">${esc(t.record || '–')}</div><div>Overall</div></div>${C && C.record ? `<div class="st-rec"><div class="num">${esc(C.record)}</div><div>${esc(C.name || 'Conference')}</div></div>` : ''}${C && C.place ? `<div class="st-rec"><div class="num">${C.tied ? 'T-' : ''}${nth(C.place)}</div><div>in ${esc(C.name || 'conference')}</div></div>` : ''}<div class="st-now">${now}</div></div>`;
+  // the schedule: two columns, or a third for a long season with no stats beside it. A season too long for that shows from a few games back
+  const G = t.games, cols = t.stats || G.length <= 2 * SEASON_ROWS ? 2 : 3, max = cols * SEASON_ROWS, at = G.findIndex((g) => g.state !== 'post'), from = G.length <= max ? 0 : Math.max(0, Math.min(G.length - max, (at < 0 ? G.length : at) - Math.floor(max / 3))), show = G.slice(from, from + max), done = G.filter((g) => g.state === 'post').length;
+  const game = (g) => `<div class="st-g ${g.state === 'post' ? '' : 'up'} ${(L || N) && g.id === (L || N).id ? 'on' : ''}"><span class="mut">${day(g)}</span><span class="st-o ${g.rankNow == null ? '' : 'both'}">${esc(vs(g))}</span>${g.rankNow == null ? '' : `<span class="st-was">(${g.rankNow ? '#' + g.rankNow : 'NR'})</span>`}${g.conf ? '<i class="st-dot"></i>' : ''}<span class="num">${g.state === 'post' ? `<b class="${g.won ? 'good' : g.won === false ? 'bad' : ''}">${res(g)}</b> ${esc(g.us ?? '')}–${esc(g.them ?? '')}` : g.state === 'in' ? '<b class="acc">Live</b>' : g.tba ? 'TBA' : hour(g)}</span></div>`;
+  const sched = `<div class="tile st-t" style="flex:${t.stats ? 885 : 1340}"><div class="row between"><span class="lab">Schedule</span><span class="lab st-key">${C && C.name && G.some((g) => g.conf) ? `<i class="st-dot"></i> ${esc(C.name)} game · ` : ''}${done} of ${G.length} played</span></div><div class="st-games" style="grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${SEASON_ROWS},minmax(0,1fr))">${show.map(game).join('')}</div>${show.some((g) => g.rankNow != null) ? `<div class="st-note">( ) = current rank${show.some((g) => g.rankNow === 0) ? ', NR = not ranked now' : ''}</div>` : ''}</div>`;
+  const X = t.stats, stats = X ? `<div class="tile st-t" style="flex:350"><div class="row between"><span class="lab">Season stats</span>${X.team.some((s) => s.rank) ? '<span class="lab">US rank</span>' : ''}</div><div class="st-l">${X.team.map((s) => `<div><span class="st-o">${esc(s.label)}</span><span class="num">${esc(s.v)}</span>${X.team.some((q) => q.rank) ? `<span class="mut st-rk">${esc(s.rank.replace(/^Tied-/, 'T-'))}</span>` : ''}</div>`).join('')}</div></div>
+    ${X.leaders.length ? `<div class="tile st-t" style="flex:285"><span class="lab">Leaders</span><div class="st-l st-lead">${X.leaders.map((l) => `<div><span class="st-o"><small class="mut">${esc(l.label)}</small><b>${esc(l.top[0].n)}</b>${l.top[1] ? `<small class="mut">${esc(l.top[1].n)} ${esc(l.top[1].v)}</small>` : ''}</span><span class="num">${esc(l.top[0].v)}</span></div>`).join('')}</div></div>` : ''}` : '';
+  // the table is cut to fit around the team when a conference is bigger than the column
+  const R0 = C ? C.rows : [], me = R0.findIndex((r) => r.id === t.id), a = Math.max(0, Math.min(R0.length - 18, me - 9)), rows = R0.slice(a, a + 18);
+  const table = rows.length ? `<div class="tile st-t" style="flex:365"><div class="st-row lab ${C.place ? '' : 'level'}"><span></span><span class="st-o">${esc(C.name || 'Conference')}</span><span>Conf</span><span>All</span></div><div class="st-l st-conf ${C.place ? '' : 'level'}">${rows.map((r) => `<div class="st-row ${r.id === t.id ? 'me' : ''}"><span class="mut">${r.place || ''}</span><span class="st-o">${esc(r.name)}</span><span class="num">${esc(r.conf || '–')}</span><span class="num">${esc(r.all)}</span></div>`).join('')}</div></div>` : '';
+  return `${top}<div class="st-body">${sched}${stats}${table}</div>`;
 }
 
 // ---------- the teams you follow, one card each ----------

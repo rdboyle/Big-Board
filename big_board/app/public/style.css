@@ -176,6 +176,52 @@ body.t-splitflap .side,body.t-sectional .side,body.t-christmas .side{--name:.8}b
 .side .lv-top{flex:none;width:96px;font-size:calc(var(--lv-s) * (.35 + .65 * var(--name)));flex-direction:column;align-items:flex-end;gap:2px;font-family:var(--data)}
 .side .lv-top span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .side .lv-teams{flex:1;min-width:0}
+/* a sport the main team has in season. Its tables are tight, so every theme uses the narrow font for them */
+.spteam{--data:'Barlow Condensed',sans-serif}
+body.t-almanac .spteam,body.t-eink .spteam{--name:.8}
+.st-t .lab{white-space:nowrap;letter-spacing:min(var(--track),.1em)}
+body.t-almanac .st-t .lab{font-size:20px}
+.spteam.on{flex-direction:column;gap:20px}
+.st-top{width:auto;flex-direction:row;align-items:center;gap:36px;padding:16px 32px;height:136px;white-space:nowrap}
+.st-name{min-width:0}
+.st-name .num{font-size:calc(50px * var(--name));overflow:hidden;text-overflow:ellipsis}
+.st-rec{text-align:center;font-size:22px;opacity:.95}
+.st-rec .num{font-size:calc(50px * var(--name))}
+.st-now{margin-left:auto;display:flex;align-items:center;gap:30px;min-width:0}
+.st-next{text-align:right;min-width:0}
+.st-opp{font-size:32px;overflow:hidden;text-overflow:ellipsis}
+.st-big{font-size:calc(68px * var(--name))}
+.st-body{flex:1;min-height:0;display:flex;gap:20px}
+.st-t{padding:18px 22px;gap:10px;flex-basis:0!important}
+.st-dot{display:inline-block;flex:none;width:11px;height:11px;border-radius:50%;background:var(--acc);vertical-align:2px}
+.st-row.level>:first-child,.st-conf.level .st-row>:first-child{display:none} /* no places before the first conference game */
+.st-o{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-games{flex:1;min-height:0;display:grid;grid-auto-flow:column;column-gap:16px}
+.st-g{display:flex;align-items:center;gap:7px;font-size:24px;border-bottom:1px solid var(--line);min-width:0;padding:0 5px}
+.st-g .mut{width:58px;font-family:var(--data);flex:none;font-size:23px;white-space:nowrap}
+.st-g .st-o,.st-conf .st-o{font-family:var(--data);font-weight:500;font-size:26px}
+.st-conf .st-o{font-size:25px}
+.st-note{color:var(--mut);font-size:20px;line-height:1;text-align:right}
+.st-g .both{flex:0 1 auto}
+.st-g .st-was{flex:none;margin-right:auto;font-family:var(--data);font-size:24px;color:var(--mut);white-space:nowrap}
+.st-g .num{font-family:var(--data);font-size:26px;white-space:nowrap}
+.st-g.on{background:color-mix(in srgb,var(--acc) 22%,transparent);border-radius:6px}
+.st-l{flex:1;min-height:0;display:flex;flex-direction:column}
+.st-l>div{flex:1;min-height:0;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);font-size:24px}
+.st-l>div:last-child{border-bottom:0}
+.st-l .num{font-family:var(--data);font-size:38px}
+.st-rk{width:72px;font-family:var(--data);text-align:right;font-size:24px;white-space:nowrap}
+body.t-eink .st-l>div{font-size:22px}
+.st-lead b,.st-lead small{display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.15}
+.st-lead b{font-size:26px;font-weight:600}
+.st-lead small{font-size:19px}
+.st-row{display:flex;align-items:center;gap:7px;padding:0 6px}
+.st-row>:first-child{width:24px;flex:none;font-size:20px}
+.st-row>:nth-child(n+3){width:56px;flex:none;text-align:right}
+.st-l.st-conf>div{font-size:23px}
+.st-conf .num{font-size:25px}
+.st-l .me{background:var(--team,#2f4a6d);color:#fff;border-radius:6px}
+.st-l .me .mut{color:#fff}
 #gear{position:absolute;left:40px;bottom:7px;display:flex;align-items:center;gap:8px;color:var(--mut);font-size:20px;text-decoration:none;z-index:6}
 body.ticker-on #gear{display:none}
 

@@ -18,7 +18,7 @@ const CFG = {};
 const merge = (base, over) => { for (const [k, v] of Object.entries(over)) { if (v === undefined) continue; if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object' && !Array.isArray(base[k])) merge(base[k], v); else base[k] = v; } return base; };
 // Home Assistant add-on options, named the way they appear on the Configuration tab. Blank means "not set".
 // Screen names as they appear in settings, and the page's own ids for them.
-const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', delays: 'delays', space: 'space', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', live: 'splive', overview: 'spover', sports: 'sports' };
+const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', delays: 'delays', space: 'space', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', live: 'splive', overview: 'spover', season: 'spteam', sports: 'sports' };
 function fromOptions(o) {
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined), num = (v) => (typeof v === 'number' && isFinite(v) ? v : undefined);
   const list = (v, f) => { const r = (Array.isArray(v) ? v : []).map(f).filter(Boolean); return r.length ? r : undefined; };
@@ -751,6 +751,24 @@ async function followSchedule(f, ttl) {
   });
 }
 const sumRaw = (k, id, ttl) => cached(`gs:${id}`, ttl, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[k].path}/summary?event=${encodeURIComponent(id)}`));
+// One game off a team's schedule, seen from that team's side.
+function gameOf(e, id) {
+  const c = e.competitions[0], us = c.competitors.find((x) => String(x.team.id) === String(id)), them = c.competitors.find((x) => x !== us); if (!us || !them) return null;
+  const pts = (x) => (x.score == null ? null : typeof x.score === 'object' ? x.score.displayValue : String(x.score)), rk = them.curatedRank && them.curatedRank.current;
+  return { id: e.id, t: Date.parse(e.date), tba: e.timeValid === false || c.timeValid === false, state: c.status.type.state, off: /POSTPONED|CANCELED|CANCELLED/.test(c.status.type.name || ''), detail: c.status.type.shortDetail, home: us.homeAway === 'home', neutral: !!c.neutralSite, us: pts(us), them: pts(them), won: us.winner === true ? true : them.winner === true ? false : null, opp: them.team.shortDisplayName || them.team.displayName, oppId: String(them.team.id), oppAbbr: them.team.abbreviation, oppColor: them.team.color ? '#' + them.team.color : null, rank: rk > 0 && rk < 26 ? rk : null, tv: (c.broadcasts || []).map((b) => (b.media && b.media.shortName) || (b.names || [])[0]).filter(Boolean).slice(0, 2).join(', ') };
+}
+const gamesOf = (j, f) => (j.events || []).map((e) => gameOf(e, f.id)).filter((x) => x && !x.off).sort((a, b) => a.t - b.t); // called-off games are left out
+// A team's games in order, read again every 45 seconds around game time.
+async function teamEvents(f) {
+  const now = Date.now(), any = (await followSchedule(f, 1800)).events || [];
+  const near = any.some((e) => Math.abs(Date.parse(e.date) - now) < 5 * 3600000 && e.competitions[0].status.type.state !== 'post');
+  const j = near ? await followSchedule(f, 45) : { ...(await followSchedule(f, 1800)) };
+  return { j, now, evs: gamesOf(j, f) };
+}
+// During a game the schedule's score lags, so the score and clock come from the game itself.
+async function freshScore(f, g) {
+  try { const h = (await sumRaw(f.league, g.id, 15)).header.competitions[0], u = h.competitors.find((x) => String(x.team.id) === String(f.id)), o = h.competitors.find((x) => x !== u); Object.assign(g, { us: u.score, them: o.score, detail: h.status.type.shortDetail || g.detail }); } catch (e) { /* the schedule's own score stands */ }
+}
 // One card per followed team: the game on now, the last result and what is next.
 async function overview() {
   const list = await follows(), hot = ((cache.get('overview') || {}).v || {}).live;
@@ -758,27 +776,101 @@ async function overview() {
     const teams = await Promise.all(list.map(async (f) => {
       const out = { league: f.league, leagueName: LEAGUES[f.league].name, sport: LEAGUES[f.league].path.split('/')[0], id: f.id, name: f.short || f.name, full: f.name, color: f.color };
       try {
-        const now = Date.now(), any = (await followSchedule(f, 1800)).events || [];
-        const near = any.some((e) => Math.abs(Date.parse(e.date) - now) < 5 * 3600000 && e.competitions[0].status.type.state !== 'post');
-        const j = near ? await followSchedule(f, 45) : { ...(await followSchedule(f, 1800)) };
-        const evs = (j.events || []).map((e) => {
-          const c = e.competitions[0], us = c.competitors.find((x) => String(x.team.id) === String(f.id)), them = c.competitors.find((x) => x !== us); if (!us || !them) return null;
-          const pts = (x) => (x.score == null ? null : typeof x.score === 'object' ? x.score.displayValue : String(x.score)), rk = them.curatedRank && them.curatedRank.current;
-          return { id: e.id, t: Date.parse(e.date), tba: e.timeValid === false || c.timeValid === false, state: c.status.type.state, off: /POSTPONED|CANCELED|CANCELLED/.test(c.status.type.name || ''), detail: c.status.type.shortDetail, home: us.homeAway === 'home', neutral: !!c.neutralSite, us: pts(us), them: pts(them), won: us.winner === true ? true : them.winner === true ? false : null, opp: them.team.shortDisplayName || them.team.displayName, oppAbbr: them.team.abbreviation, oppColor: them.team.color ? '#' + them.team.color : null, rank: rk > 0 && rk < 26 ? rk : null, tv: (c.broadcasts || []).map((b) => (b.media && b.media.shortName) || (b.names || [])[0]).filter(Boolean).slice(0, 2).join(', ') };
-        }).filter((x) => x && !x.off).sort((a, b) => a.t - b.t);
+        const { j, evs, now } = await teamEvents(f);
         out.record = (j.team && j.team.recordSummary) || ''; out.standing = (j.team && j.team.standingSummary) || '';
         out.live = evs.find((x) => x.state === 'in') || null; out.last = evs.filter((x) => x.state === 'post').pop() || null; out.next = evs.find((x) => x.state === 'pre' && x.t > now - 3 * 3600000) || null;
-        if (out.live) { try { const h = (await sumRaw(f.league, out.live.id, 15)).header.competitions[0], u = h.competitors.find((x) => String(x.team.id) === String(f.id)), o = h.competitors.find((x) => x !== u); Object.assign(out.live, { us: u.score, them: o.score, detail: h.status.type.shortDetail || out.live.detail }); } catch (e) { /* the schedule's own score stands */ } }
+        if (out.live) await freshScore(f, out.live);
       } catch (e) { out.error = String(e.message || e); }
       return out;
     }));
     return { time: new Date().toISOString(), live: teams.some((t) => t.live), teams };
   });
 }
+// ---------- a page for each sport the main team has in season ----------
+const COLLEGE = ['cfb', 'cbb', 'wcbb', 'cbase', 'csoft', 'wsoc', 'msoc', 'vball'];
+const DAY = 86400000;
+// In season: from two weeks before the first game until ten days after the last one, or while a later game is on the schedule.
+const inSeason = (evs, now) => evs.length > 0 && evs[0].t < now + 14 * DAY && evs[evs.length - 1].t > now - 10 * DAY;
+// Once the postseason starts ESPN's schedule holds only those games, so the regular season is added back.
+async function seasonEvents(f) {
+  const { j, evs, now } = await teamEvents(f); if (!((j.season || {}).type === 3 || (j.requestedSeason || {}).type === 3)) return { j, evs, now };
+  try {
+    const r = await cached(`rsch:${f.league}:${f.id}`, 21600, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[f.league].path}/teams/${encodeURIComponent(f.id)}/schedule?seasontype=2`)), have = new Set(evs.map((x) => x.id));
+    return { j, now, evs: [...gamesOf(r, f).filter((x) => !have.has(x.id)), ...evs].sort((a, b) => a.t - b.t) };
+  } catch (e) { return { j, evs, now }; }
+}
+// Every stat in ESPN's categories, by name. The first of two with the same name wins.
+const statMap = (cats) => { const m = {}; for (const c of cats || []) for (const s of c.stats || []) if (s.displayValue != null && !(s.name in m)) m[s.name] = { v: +s.value, d: s.displayValue, rank: s.rankDisplayValue || '' }; return m; };
+// What the page shows for each sport: the team's numbers, then who leads it. per: a season total to divide by games.
+// A leader needs at least half the team's games, and for a percentage enough tries a game (min) that one lucky shot doesn't count.
+const SEASON_STATS = {
+  basketball: [['avgPoints', 'Points'], ['allowed', 'Allowed'], ['fieldGoalPct', 'Field goal %'], ['threePointFieldGoalPct', '3-point %'], ['freeThrowPct', 'Free throw %'], ['avgRebounds', 'Rebounds'], ['avgAssists', 'Assists'], ['avgSteals', 'Steals'], ['avgBlocks', 'Blocks'], ['avgTurnovers', 'Turnovers']],
+  football: [['totalPointsPerGame', 'Points'], ['allowed', 'Allowed'], ['totalYards', 'Total yards', 'per'], ['passingYards', 'Passing yards', 'per'], ['rushingYards', 'Rushing yards', 'per'], ['yardsPerRushAttempt', 'Yards a carry'], ['thirdDownConvPct', '3rd down %'], ['sacks', 'Sacks, season'], ['totalTakeaways', 'Takeaways, season'], ['turnOverDifferential', 'Turnover margin']],
+};
+const LEADERS = [['avgPoints', 'Points'], ['avgRebounds', 'Rebounds'], ['avgAssists', 'Assists'], ['avgSteals', 'Steals'], ['avgBlocks', 'Blocks'], ['fieldGoalPct', 'Field goal %', 'avgFieldGoalsAttempted', 3], ['threePointFieldGoalPct', '3-point %', 'avgThreePointFieldGoalsAttempted', 1.5], ['freeThrowPct', 'Free throw %', 'avgFreeThrowsAttempted', 1.5]];
+const YARDS = { passing: 'Passing yards', rushing: 'Rushing yards', receiving: 'Receiving yards' };
+async function seasonStats(f, kind) {
+  if (!SEASON_STATS[kind]) return null; // ESPN keeps no season stats for the other college sports
+  const j = await cached(`tstat:${f.league}:${f.id}`, 1800, () => getJson(`https://site.web.api.espn.com/apis/site/v2/sports/${LEAGUES[f.league].path}/teams/${encodeURIComponent(f.id)}/athletes/statistics`));
+  const team = statMap(j.teamTotals), games = (team.gamesPlayed || {}).v || 0, name = (a) => a.shortName || a.displayName;
+  let leaders;
+  if (kind === 'football') leaders = (j.results || []).filter((r) => YARDS[r.name]).map((r) => ({ label: YARDS[r.name], top: (r.leaders || []).slice(0, 2).map((x) => ({ n: name(x.athlete), v: x.displayValue })) }));
+  else {
+    const P = ((j.results || [])[0] || {}).leaders || [], all = P.map((x) => ({ n: name(x.athlete), s: statMap(x.statistics) })).filter((p) => p.s.gamesPlayed && p.s.gamesPlayed.v >= games / 2);
+    leaders = LEADERS.map(([k, label, tries, min]) => ({ label, top: all.filter((p) => p.s[k] && (!tries || (p.s[tries] && p.s[tries].v >= min))).sort((a, b) => b.s[k].v - a.s[k].v).slice(0, 2).map((p) => ({ n: p.n, v: p.s[k].d })) }));
+  }
+  return { games, team, leaders: leaders.filter((l) => l.top.length) };
+}
+// The team's conference table: the smallest group in ESPN's standings that has the team in it.
+async function confTable(f) {
+  const base = `https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[f.league].path}/teams/${encodeURIComponent(f.id)}`, g = await cached(`grp:${f.league}:${f.id}`, 86400, async () => ((await getJson(base)).team || {}).groups || {});
+  const j = await cached(`conf:${f.league}:${g.id || ''}`, 1800, () => getJson(`https://site.api.espn.com/apis/v2/sports/${LEAGUES[f.league].path}/standings${g.id ? '?group=' + encodeURIComponent(g.id) : ''}`));
+  const find = (n) => { for (const c of n.children || []) { const r = find(c); if (r) return r; } const e = (n.standings || {}).entries || []; return e.some((x) => String(x.team.id) === String(f.id)) ? n : null; }, n = find(j); if (!n) return null;
+  const rows = n.standings.entries.map(({ team: t, stats }) => {
+    const s = Object.fromEntries((stats || []).map((x) => [x.type, x])), text = (k) => (s[k] ? s[k].summary || s[k].displayValue || '' : ''), num = (k) => (s[k] && isFinite(s[k].value) ? +s[k].value : null);
+    const conf = text('vsconf'), [w, l, d] = conf.split('-').map(Number), n = w + l + (d || 0);
+    return { id: String(t.id), name: t.shortDisplayName || t.location || t.displayName, conf, all: text('total'), seed: num('playoffseed') || 999, played: n > 0, cp: n > 0 ? (w + (d || 0) / 2) / n : 0, p: num('winpercent') ?? 0, allowed: s.avgpointsagainst ? s.avgpointsagainst.displayValue : '' };
+  });
+  // Places go by conference record. Until the first conference game everyone is level, so the order is by overall record and nobody has a place.
+  const begun = rows.some((r) => r.played), pct = (r) => (begun ? r.cp : 0); rows.sort((a, b) => pct(b) - pct(a) || (begun ? a.seed - b.seed : 0) || b.p - a.p || a.seed - b.seed);
+  if (begun) for (const r of rows) { r.place = 1 + rows.filter((x) => x.cp > r.cp).length; r.tied = rows.some((x) => x !== r && x.cp === r.cp); }
+  return { name: (/[A-Z]/.test(n.abbreviation || '') ? n.abbreviation : n.shortName || (n.abbreviation || '').toUpperCase()) || n.name || '', rows };
+}
+// Today's national ranking by team id: the playoff committee's once it is out, otherwise the AP poll. The schedule keeps
+// each past opponent's ranking from the day of the game, so this is what says where they stand now.
+async function ranksNow(k) {
+  const P = (await cached('ranks:' + k, 3600, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[k].path}/rankings`))).rankings || [], poll = P.find((p) => p.type === 'cfp') || P.find((p) => p.type === 'ap') || P[0];
+  return poll && (poll.ranks || []).length ? new Map(poll.ranks.map((r) => [String(r.team.id), r.current])) : null;
+}
+async function season() {
+  return cached('season', ((cache.get('season') || {}).v || {}).live ? 20 : 120, async () => {
+    const list = await follows(), teams = [], fails = [];
+    for (const k of COLLEGE) {
+      try {
+        const m = list.some((f) => f.league === k) && (await mainTeam(LEAGUES[k].path)), f = m && list.find((x) => x.league === k && String(x.id) === String(m.id)); if (!f) continue;
+        const { j, evs, now } = await seasonEvents(f); if (!inSeason(evs, now)) continue;
+        const kind = LEAGUES[k].path.split('/')[0], [stats, conf, ranks] = await Promise.all([seasonStats(f, kind).catch(() => null), confTable(f).catch(() => null), ranksNow(k).catch(() => null)]);
+        // a game to come shows the ranking now; a past one keeps its own and gets today's beside it (0: not ranked now)
+        if (ranks) for (const g of evs) { const r = ranks.get(g.oppId) || null; if (g.state === 'pre') g.rank = r; else if (g.state === 'post' && (g.rank || r)) g.rankNow = r || 0; }
+        const inConf = new Set((conf ? conf.rows : []).map((r) => r.id)), us = conf && conf.rows.find((r) => r.id === String(f.id)), t = { league: k, leagueName: LEAGUES[k].name, kind, id: String(f.id), name: f.name, color: f.color, record: (j.team && j.team.recordSummary) || (us && us.all) || '' };
+        t.live = evs.find((x) => x.state === 'in') || null; t.next = evs.find((x) => x.state === 'pre' && x.t > now - 3 * 3600000) || null; if (t.live) await freshScore(f, t.live);
+        t.games = evs.map((g) => ({ ...g, conf: inConf.has(g.oppId) }));
+        if (conf) t.conf = { name: conf.name, record: us.conf, place: us.place || null, tied: !!us.tied, rows: conf.rows.map(({ id, name, conf: c, all, place }) => ({ id, name, conf: c, all, place })) };
+        if (stats) t.stats = { games: stats.games, leaders: stats.leaders, team: SEASON_STATS[kind].map(([key, label, per]) => {
+          if (key === 'allowed') return us && us.allowed ? { label, v: us.allowed, rank: '' } : null;
+          const x = stats.team[key]; return !x ? null : per ? (stats.games ? { label, v: (x.v / stats.games).toFixed(1), rank: '' } : null) : { label, v: x.d, rank: x.rank };
+        }).filter(Boolean) };
+        teams.push(t);
+      } catch (e) { fails.push(e); }
+    }
+    if (!teams.length && fails.length) throw fails[0];
+    return { time: new Date().toISOString(), live: teams.some((t) => t.live), teams };
+  });
+}
 // Everything ESPN has on a game: every team stat and every player's line. The games on now if there are any,
 // otherwise the main team's latest (or the latest of anyone followed).
 async function gameDeep(onlyLeague) {
-  const o = await overview(), main = new Set(); for (const k of ['cfb', 'cbb', 'wcbb', 'cbase', 'csoft', 'wsoc', 'msoc', 'vball']) { try { const m = await mainTeam(LEAGUES[k].path); if (m) main.add(k + m.id); } catch (e) { /* skip */ } }
+  const o = await overview(), main = new Set(); for (const k of COLLEGE) { try { const m = await mainTeam(LEAGUES[k].path); if (m) main.add(k + m.id); } catch (e) { /* skip */ } }
   const T = o.teams.filter((t) => !onlyLeague || t.league === onlyLeague), isMain = (t) => main.has(t.league + t.id);
   let pick = T.filter((t) => t.live).sort((a, b) => isMain(b) - isMain(a)).slice(0, 4).map((t) => ({ t, g: t.live }));
   if (!pick.length) pick = T.filter((t) => t.last).sort((a, b) => isMain(b) - isMain(a) || b.last.t - a.last.t).slice(0, 1).map((t) => ({ t, g: t.last }));
@@ -1523,7 +1615,7 @@ function demo(name) {
 // ---------- web server ----------
 const SPACE = require('./space.js')({ dataDir: DATA, getJson, home: () => CFG.home, hourly, sites: () => launchSites() });
 const launchSites = () => (Array.isArray(CFG.launchSites) ? CFG.launchSites : ['cape', 'starbase']);
-const FEEDS = { delays, radarloop: loopSource, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, live: liveNow, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
+const FEEDS = { delays, radarloop: loopSource, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, season, live: liveNow, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
@@ -1616,6 +1708,7 @@ function screensOn() {
   if (wlOn() || DEMO) on.push('today', 'wx', 'wx2');
   if ((CFG.lake && CFG.lake.gauge) || wlOn() || DEMO) on.push('lake'); // Water: the lake, the station's water balance, or both
   if (hasTeams()) on.push('splive', 'spover');
+  if (hasTeams() && CFG.sportsTeamId) on.push('spteam');
   if (CFG.sportsFeed || process.env.SPORTS_FEED_FILE) on.push('sports');
   const ss = CFG.screenSeconds || {};
   return on.filter((id) => id === 'home' || ss[id] !== 0);
@@ -1635,7 +1728,7 @@ const maskCal = (c) => (/^https?:|^webcal:/.test(c) ? { saved: crypto.createHash
 async function settingsNow() {
   const cur = (CFG.currentStations || []).map(String), known = cur.length ? await allCurrentStations().catch(() => []) : [];
   const W = CFG.weatherlink || {};
-  return { theme: themeCfg(), themes: Object.entries(THEMES), startChannel: startChannel(), channels: Object.entries(CHANNELS), currentStations: cur.map((id) => ({ id, name: shortCurrent((known.find((x) => x.id === id) || { name: id }).name) })), home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', splive: 'Sports live now', spover: 'Sports overview', sports: CFG.sportsShortName || 'Sports' }),
+  return { theme: themeCfg(), themes: Object.entries(THEMES), startChannel: startChannel(), channels: Object.entries(CHANNELS), currentStations: cur.map((id) => ({ id, name: shortCurrent((known.find((x) => x.id === id) || { name: id }).name) })), home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', splive: 'Sports live now', spover: 'Sports overview', spteam: `${CFG.sportsShortName || 'Main team'} sports in season`, sports: CFG.sportsShortName || 'Sports' }),
     weatherlink: { stationId: W.stationId || '', hasKey: !!W.apiKey, hasSecret: !!W.apiSecret }, climateStation: CFG.climateStation || '',
     adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0 }, launchSites: launchSites(), launchSiteNames: Object.entries(SPACE.SITES).map(([k, v]) => [k, v[0]]), watch: { ...watchCfg(), rareTypes: listTypes(watchCfg(), 'rare'), jetsTypes: listTypes(watchCfg(), 'jets') }, builtIn: { rare: [...RARE], jets: [...JETS] }, typeNames: Object.fromEntries([...new Set([...watchCfg().list, ...RARE, ...JETS, ...listTypes(watchCfg(), 'rare'), ...listTypes(watchCfg(), 'jets')])].map((x) => [x, typeName(x)]).filter((x) => x[1])),
     tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t.trim().split(/\s+/)[0], name: t.trim().split(/\s+/).slice(1).join(' ') || undefined } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge, nearName: CFG.lake.nearName || '', nearGauge: CFG.lake.nearGauge || '' } : null,
