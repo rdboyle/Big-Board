@@ -769,6 +769,7 @@ async function teamEvents(f) {
 async function freshScore(f, g) {
   try { const h = (await sumRaw(f.league, g.id, 15)).header.competitions[0], u = h.competitors.find((x) => String(x.team.id) === String(f.id)), o = h.competitors.find((x) => x !== u); Object.assign(g, { us: u.score, them: o.score, detail: h.status.type.shortDetail || g.detail }); } catch (e) { /* the schedule's own score stands */ }
 }
+const playedIn = (rec) => rec.split('-').reduce((a, x) => a + (+x || 0), 0);
 // One card per followed team: the game on now, the last result and what is next.
 async function overview() {
   const list = await follows(), hot = ((cache.get('overview') || {}).v || {}).live;
@@ -778,6 +779,9 @@ async function overview() {
       try {
         const { j, evs, now } = await teamEvents(f);
         out.record = (j.team && j.team.recordSummary) || ''; out.standing = (j.team && j.team.standingSummary) || '';
+        const gr = out.record ? await Promise.race([groupRecord(f).catch(() => null), new Promise((r) => setTimeout(r, 5000, null))]) : null; // a slow answer doesn't hold up the scores
+        // Early in a season the standings can still hold last year's, which has more games than the record on the card
+        if (gr && playedIn(gr.overall || gr.record) <= playedIn(out.record) + 1) out.group = { record: gr.record, name: gr.name };
         out.live = evs.find((x) => x.state === 'in') || null; out.last = evs.filter((x) => x.state === 'post').pop() || null; out.next = evs.find((x) => x.state === 'pre' && x.t > now - 3 * 3600000) || null;
         if (out.live) await freshScore(f, out.live);
       } catch (e) { out.error = String(e.message || e); }
@@ -821,11 +825,32 @@ async function seasonStats(f, kind) {
   }
   return { games, team, leaders: leaders.filter((l) => l.top.length) };
 }
-// The team's conference table: the smallest group in ESPN's standings that has the team in it.
+// The smallest group in ESPN's standings that has the team in it: a conference for a college, a division for a pro team
+// (a conference where the league has no divisions).
+async function standingsGroup(f) {
+  const lg = LEAGUES[f.league].path, college = COLLEGE.includes(f.league);
+  const g = college ? await cached(`grp:${f.league}:${f.id}`, 86400, async () => ((await getJson(`https://site.api.espn.com/apis/site/v2/sports/${lg}/teams/${encodeURIComponent(f.id)}`)).team || {}).groups || {}) : {};
+  const j = await cached(`conf:${f.league}:${g.id || ''}`, 1800, () => getJson(`https://site.api.espn.com/apis/v2/sports/${lg}/standings${!college ? '?level=3' : g.id ? '?group=' + encodeURIComponent(g.id) : ''}`));
+  const find = (n) => { for (const c of n.children || []) { const r = find(c); if (r) return r; } const e = (n.standings || {}).entries || []; return e.some((x) => String(x.team.id) === String(f.id)) ? n : null; };
+  return find(j);
+}
+// The short name on a team's card: "ACC", "NFC South", "AL East", "SE". ESPN's own are uneven ("acc", "EAST" for the AFC East, "ALE").
+const DIV_ABBR = { Atlantic: 'ATL', Central: 'CEN', Metropolitan: 'MET', Northwest: 'NW', Pacific: 'PAC', Southeast: 'SE', Southwest: 'SW' };
+const groupAbbr = (f, n) => {
+  if (COLLEGE.includes(f.league)) return n.shortName || n.abbreviation || n.name || '';
+  const name = (n.name || n.shortName || '').replace(/ (Division|Conference)$/, '').replace(/^American League/, 'AL').replace(/^National League/, 'NL').replace(/^(East|West)ern$/, '$1');
+  return DIV_ABBR[name] || name;
+};
+// The team's record inside its conference or division, or null before its first such game and where ESPN doesn't keep one (soccer, college baseball).
+async function groupRecord(f) {
+  const n = await standingsGroup(f); if (!n) return null;
+  const { stats } = n.standings.entries.find((x) => String(x.team.id) === String(f.id)), rec = (k) => { const x = (stats || []).find((q) => q.type === k), v = x && String(x.summary || x.displayValue || ''); return /^\d+(-\d+)+$/.test(v) && /[1-9]/.test(v) ? v : ''; };
+  const v = COLLEGE.includes(f.league) || / Conference$/.test(n.name || '') ? rec('vsconf') : rec('vsdiv') || rec('intradivision');
+  return v ? { record: v, name: groupAbbr(f, n), overall: rec('total') } : null;
+}
+// The team's conference table.
 async function confTable(f) {
-  const base = `https://site.api.espn.com/apis/site/v2/sports/${LEAGUES[f.league].path}/teams/${encodeURIComponent(f.id)}`, g = await cached(`grp:${f.league}:${f.id}`, 86400, async () => ((await getJson(base)).team || {}).groups || {});
-  const j = await cached(`conf:${f.league}:${g.id || ''}`, 1800, () => getJson(`https://site.api.espn.com/apis/v2/sports/${LEAGUES[f.league].path}/standings${g.id ? '?group=' + encodeURIComponent(g.id) : ''}`));
-  const find = (n) => { for (const c of n.children || []) { const r = find(c); if (r) return r; } const e = (n.standings || {}).entries || []; return e.some((x) => String(x.team.id) === String(f.id)) ? n : null; }, n = find(j); if (!n) return null;
+  const n = await standingsGroup(f); if (!n) return null;
   const rows = n.standings.entries.map(({ team: t, stats }) => {
     const s = Object.fromEntries((stats || []).map((x) => [x.type, x])), text = (k) => (s[k] ? s[k].summary || s[k].displayValue || '' : ''), num = (k) => (s[k] && isFinite(s[k].value) ? +s[k].value : null);
     const conf = text('vsconf'), [w, l, d] = conf.split('-').map(Number), n = w + l + (d || 0);

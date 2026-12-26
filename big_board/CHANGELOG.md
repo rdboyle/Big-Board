@@ -4,6 +4,7 @@
 
 - A Live page shows every game being played right now, grouped by sport, in all 16 leagues the board knows and not only the ones with a scoreboard page. Cards shrink as more games are on, and teams you follow are outlined. It comes first on the Sports channel and takes a turn on Main, only while games are on. Untick **Sports live now** under Pages on the settings page to keep it off Main
 - A full page for each sport your main team has in season: the whole schedule with results and ranked opponents (their rank when you played, and their rank now), season stats with their national rank, the leaders in each stat, and the conference table. It is on the Sports channel and takes a turn on Main, and it comes and goes with the season. Untick **sports in season** under Pages on the settings page to keep it off Main. Season stats and leaders are for football and basketball; other sports show the schedule and the table
+- Each card on the Sports overview shows the team's record in its conference beside the overall one once conference games begin, such as "9-3 · 6-2 ACC". Professional teams show the record in their division, such as "9-6 · 3-2 NFC South". ESPN has none for soccer or college baseball, so those cards stay as they were
 
 ## 0.4.9
 
