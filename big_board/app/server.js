@@ -95,14 +95,20 @@ const PUB = path.join(__dirname, 'public');
 const US = { w: -125, e: -66.5, s: 24.5, n: 49.5 };
 
 // ---------- small helpers ----------
-const cache = new Map();
+const cache = new Map(), asking = new Map();
 async function cached(key, ttlSec, fn) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < ttlSec * 1000) return hit.v;
+  // screens that ask while a read is under way share its answer, so several screens cost a source no more than one
+  let read = asking.get(key);
+  if (!read) {
+    read = Promise.resolve().then(fn).then(
+      (v) => { if (asking.get(key) === read) { asking.delete(key); cache.set(key, { t: Date.now(), v }); } return v; }, // not kept if the settings changed meanwhile
+      (err) => { if (asking.get(key) === read) asking.delete(key); throw err; });
+    asking.set(key, read);
+  }
   try {
-    const v = await fn();
-    cache.set(key, { t: Date.now(), v });
-    return v;
+    return await read;
   } catch (err) {
     if (hit) return hit.v; // serve stale data rather than nothing
     throw err;
@@ -1361,35 +1367,82 @@ function watchOf(a, W) {
   if (W.helicopter && a.category === 'A7') return { kind: 'helicopter', word: 'Helicopter' };
   return null;
 }
-// A source that refuses or fails is left alone until it is due again: its own reset time when it gives one
-// (adsb.lol caps each address at 500 requests a day), otherwise 1 minute, doubling on each failure up to 15.
+// A source that refuses or fails is left alone until it is due again: its own reset time when it gives one,
+// otherwise 10 seconds, doubling on each failure up to 15 minutes.
 const planeRest = new Map();
+// adsb.lol answers each address 500 times a day (the day turns over at midnight UTC), so as the backup it is read every
+// 30 seconds, and once half the day's reads are gone, only as often as the rest will last until the reset.
+const BACKUP_GAP = 30, DAILY = { 'adsb.lol': 500 };
+const planeNext = new Map(); // when each source with a daily limit may be read again
+function paceDaily(src, headers) {
+  if (!DAILY[src.name]) return;
+  const num = (h) => { const v = headers.get(h); return v == null || !Number.isFinite(+v) ? null : +v; };
+  const left = num('x-ratelimit-remaining'), reset = num('x-ratelimit-reset') || 86400 - (Date.now() / 1000) % 86400;
+  const gap = left == null ? 60 : left > DAILY[src.name] / 2 ? BACKUP_GAP : Math.max(BACKUP_GAP, reset / Math.max(1, left));
+  planeNext.set(src.name, Date.now() + gap * 1000);
+}
+// How many times each public network was asked each day, and how often it refused: shown on the settings page, with a
+// line in the log for each finished day.
+const PLANE_COUNTS = path.join(DATA, 'plane-requests.json');
+let planeCounts = {}, planeCountsSaved = Date.now(); try { planeCounts = JSON.parse(fs.readFileSync(PLANE_COUNTS, 'utf8')); } catch (e) { /* first run */ }
+const countText = (day) => Object.entries(day).map(([n, c]) => `${c.asked.toLocaleString('en-US')} to ${n}${c.refused ? ` (${c.refused.toLocaleString('en-US')} refused)` : ''}`).join(', ');
+function countPlaneRead(name, refused) {
+  const today = ymd(new Date()), days = Object.keys(planeCounts).sort(), last = days[days.length - 1];
+  if (!planeCounts[today]) {
+    if (last) console.log(`Plane requests on ${last.slice(0, 4)}-${last.slice(4, 6)}-${last.slice(6)}: ${countText(planeCounts[last])}`);
+    planeCounts[today] = {}; for (const d of days.slice(0, -61)) delete planeCounts[d];
+  }
+  const c = planeCounts[today][name] = planeCounts[today][name] || { asked: 0, refused: 0 };
+  if (refused) c.refused++; else c.asked++;
+  if (Date.now() - planeCountsSaved > 60000) { planeCountsSaved = Date.now(); try { fs.writeFileSync(PLANE_COUNTS, JSON.stringify(planeCounts)); } catch (e) { /* optional */ } }
+}
+// Today's count, and the total of up to 30 finished days
+function planeRequests() {
+  const today = ymd(new Date()), past = Object.keys(planeCounts).filter((d) => d !== today).sort().slice(-30), sum = {};
+  for (const d of past) for (const [n, c] of Object.entries(planeCounts[d])) { const t = sum[n] = sum[n] || { asked: 0, refused: 0 }; t.asked += c.asked; t.refused += c.refused; }
+  return { today: countText(planeCounts[today] || {}), days: past.length, past: countText(sum) };
+}
+const waitText = (ms) => { const s = Math.ceil(ms / 1000); return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
 async function fetchPlanes(src) {
   const rest = planeRest.get(src.name);
-  if (rest && Date.now() < rest.until) throw new Error(`resting ${Math.ceil((rest.until - Date.now()) / 60000)} min after: ${rest.why}`);
+  if (rest && Date.now() < rest.until) throw new Error(`${rest.why}, trying again in ${waitText(rest.until - Date.now())}`);
   try {
+    if (!src.own) countPlaneRead(src.name);
     const r = await fetch(src.url, { headers: UA, signal: AbortSignal.timeout(15000) });
+    if (!src.own && r.status === 429) countPlaneRead(src.name, true);
+    paceDaily(src, r.headers);
     if (!r.ok) {
       const wait = Number(r.headers.get('retry-after')) || Number(r.headers.get('x-ratelimit-reset')) || 0;
-      const e = new Error(r.status === 429 ? 'too many requests (limit reached)' : `${r.status} error`); e.wait = wait; throw e;
+      const e = new Error(r.status === 429 ? (wait > 3600 ? "the day's requests are used up" : 'asked too often') : `${r.status} error`); e.wait = wait; throw e;
     }
     planeRest.delete(src.name);
     return await r.json();
   } catch (e) {
     if (src.own) throw e; // your own receiver is always retried
-    const n = (rest ? rest.n : 0) + 1, wait = e.wait ? e.wait * 1000 : Math.min(15, 2 ** (n - 1)) * 60000;
+    const n = (rest ? rest.n : 0) + 1, wait = e.wait ? e.wait * 1000 : Math.min(900, 10 * 2 ** (n - 1)) * 1000;
     planeRest.set(src.name, { n, until: Date.now() + wait, why: e.message });
     throw e;
   }
 }
+// Each answer says how old its positions are, so the arrows keep gliding from where the planes were when they were read.
+let lastPlanes = null; // the last good answer, shown for up to 5 minutes when nothing newer can be had
 async function planes() {
+  const v = await readPlanes();
+  return v.time ? { ...v, age: Math.round((Date.now() - Date.parse(v.time)) / 100) / 10 } : v;
+}
+async function readPlanes() {
   const sources = planeSources();
   if (!sources.length) return { configured: false, planes: [], noPosition: [] };
   const ownOnly = sources.length === 1 && sources[0].own;
   return cached('planes', ownOnly ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5), async () => {
-    const fails = [];
+    const fails = [], last = lastPlanes, lastAge = last ? Date.now() - Date.parse(last.time) : Infinity;
     for (const src of sources) {
       let j;
+      // a backup with a daily limit isn't read again until it is due
+      if (Date.now() < (planeNext.get(src.name) || 0) && Date.now() >= ((planeRest.get(src.name) || {}).until || 0)) {
+        if (last && lastAge < 300000) return last;
+        fails.push(`${src.name}: next read in ${waitText(planeNext.get(src.name) - Date.now())}`); continue;
+      }
       try { j = await fetchPlanes(src); } catch (e) { fails.push(`${src.name}: ${e.message}`); continue; }
       const planes = [], noPosition = [], W = watchCfg();
       for (const a of j.aircraft || j.ac || []) {
@@ -1404,8 +1457,9 @@ async function planes() {
       planes.sort((x, y) => x.miles - y.miles);
       noPosition.sort((x, y) => y.rssi - x.rssi);
       if (fails.length && Date.now() - planeErrLogged > 60000) { planeErrLogged = Date.now(); console.log(`Planes: using ${src.name}; failed first: ${fails.join('; ')}`); }
-      return { configured: true, network: src.own ? null : src.name, fellBack: fails.length ? fails.map((f) => f.split(':')[0]) : null, time: new Date().toISOString(), ringMiles: CFG.adsb.ringMiles, planes, noPosition: noPosition.slice(0, 5) };
+      return lastPlanes = { configured: true, network: src.own ? null : src.name, fellBack: fails.length ? fails.map((f) => f.split(':')[0]) : null, time: new Date().toISOString(), ringMiles: CFG.adsb.ringMiles, planes, noPosition: noPosition.slice(0, 5) };
     }
+    if (last && lastAge < 300000) return last;
     if (Date.now() - planeErrLogged > 60000) { planeErrLogged = Date.now(); console.log('Planes: no source answered: ' + fails.join('; ')); }
     return { configured: true, error: fails.join('; '), network: sources.map((x) => x.name).join(', '), ringMiles: CFG.adsb.ringMiles, planes: [], noPosition: [] };
   });
@@ -1762,7 +1816,7 @@ async function settingsNow() {
   const W = CFG.weatherlink || {};
   return { theme: themeCfg(), themes: Object.entries(THEMES), startChannel: startChannel(), channels: Object.entries(CHANNELS), currentStations: cur.map((id) => ({ id, name: shortCurrent((known.find((x) => x.id === id) || { name: id }).name) })), home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', splive: 'Sports live now', spover: CFG.sportsTeamId ? `${CFG.sportsShortName || 'Top team'} overview` : 'Sports overview', spteam: `${CFG.sportsShortName || 'Main team'} sports in season`, spwatch: 'Watch list', sports: CFG.sportsShortName || 'Sports' }),
     weatherlink: { stationId: W.stationId || '', hasKey: !!W.apiKey, hasSecret: !!W.apiSecret }, climateStation: CFG.climateStation || '',
-    adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0 }, launchSites: launchSites(), launchSiteNames: Object.entries(SPACE.SITES).map(([k, v]) => [k, v[0]]), watch: { ...watchCfg(), rareTypes: listTypes(watchCfg(), 'rare'), jetsTypes: listTypes(watchCfg(), 'jets') }, builtIn: { rare: [...RARE], jets: [...JETS] }, typeNames: Object.fromEntries([...new Set([...watchCfg().list, ...RARE, ...JETS, ...listTypes(watchCfg(), 'rare'), ...listTypes(watchCfg(), 'jets')])].map((x) => [x, typeName(x)]).filter((x) => x[1])),
+    adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0, requests: planeRequests() }, launchSites: launchSites(), launchSiteNames: Object.entries(SPACE.SITES).map(([k, v]) => [k, v[0]]), watch: { ...watchCfg(), rareTypes: listTypes(watchCfg(), 'rare'), jetsTypes: listTypes(watchCfg(), 'jets') }, builtIn: { rare: [...RARE], jets: [...JETS] }, typeNames: Object.fromEntries([...new Set([...watchCfg().list, ...RARE, ...JETS, ...listTypes(watchCfg(), 'rare'), ...listTypes(watchCfg(), 'jets')])].map((x) => [x, typeName(x)]).filter((x) => x[1])),
     tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t.trim().split(/\s+/)[0], name: t.trim().split(/\s+/).slice(1).join(' ') || undefined } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge, nearName: CFG.lake.nearName || '', nearGauge: CFG.lake.nearGauge || '' } : null,
     elsewhere: CFG.elsewhere || [], worldClock: CFG.worldClock || [], calendars: (CFG.calendars || []).map(maskCal), boards: BOARDS(), leagues: Object.entries(LEAGUES).map(([k, v]) => [k, v.name]),
     sportsFeed: CFG.sportsFeed || '', sportsShortName: CFG.sportsShortName || '', sportsColor: CFG.sportsColor || '', sportsHomeCity: CFG.sportsHomeCity || '', sportsTeamName: CFG.sportsTeamName || '', sportsTeamId: CFG.sportsTeamId || '', sportsFollow: (CFG.sportsFollow || []).map((f) => f.name),
@@ -1805,7 +1859,7 @@ async function applySettings(mine) {
   const before = { clim: CFG.climateStation, st: (CFG.weatherlink || {}).stationId };
   fs.writeFileSync(MINE + '.tmp', JSON.stringify(mine, null, 2), { mode: 0o600 }); fs.renameSync(MINE + '.tmp', MINE);
   await setupRun; // a try still under way would fill in the old settings
-  loadSettings(); cache.clear(); SETUP.done = false; SETUP.error = SETUP.kind = SETUP.who = null; setupTries = 0;
+  loadSettings(); cache.clear(); asking.clear(); lastPlanes = null; SETUP.done = false; SETUP.error = SETUP.kind = SETUP.who = null; setupTries = 0;
   await setupLoop();
   if (CFG.climateStation !== before.clim) { try { fs.unlinkSync(CLIM); } catch (e) { /* not built yet */ } cache.delete('climate'); }
   if (before.st && (CFG.weatherlink || {}).stationId !== before.st) { try { fs.renameSync(WXH, WXH.replace('.json', `-${before.st}.json`)); } catch (e) { /* none kept */ } }

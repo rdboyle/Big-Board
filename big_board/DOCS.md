@@ -68,7 +68,7 @@ Pick your launch sites on the settings page. Launches from them lead the Space p
 ### Planes
 
 - **ADS-B receiver:** if you run your own receiver (PiAware, readsb, tar1090, ultrafeeder), the address of its `aircraft.json`, such as `http://192.168.1.50:8080/data/aircraft.json`. It is tried first.
-- **Use public plane networks:** on by default. Planes come from adsb.fi, or adsb.lol if adsb.fi doesn't answer. Personal use only.
+- **Use public plane networks:** on by default. Planes come from adsb.fi, or adsb.lol if adsb.fi doesn't answer. adsb.fi is read every 5 seconds while a screen is open, however many screens there are; adsb.lol allows 500 requests a day, so it is read every 30 seconds or less often. The settings page shows how many requests were made. Personal use only.
 - **Alert ring:** a plane entering this many miles takes over the screen.
 - **Plane alert seconds:** how long that screen stays up. Default 20; `0` turns the takeover off (planes still show on the maps).
 - **Planes to call out**, **Favorite jets**, **What counts as rare** and **How far the Planes page shows** are on the settings page. Search by name (Warthog, 747) to add an aircraft type; a tail number or the start of a callsign works too.

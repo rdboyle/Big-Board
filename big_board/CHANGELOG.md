@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: with several screens open, each could ask the plane network at the same moment. adsb.fi allows one request a second, so it refused, and the backup's 500 requests a day were soon gone. All screens now share one read
+- When adsb.fi refuses or fails it is tried again after 10 seconds instead of a minute. The backup, adsb.lol, is read every 30 seconds, and less often once half its day is used, so it lasts until its reset. Planes stay on the map for up to 5 minutes when nothing newer can be had, with their age shown
+- Settings, under Planes, shows how many requests went to each plane network today and over the last 30 days
+
 ## 0.4.10
 
 - The Sports overview is now two pages. Your top team's sports have the overview to themselves, named after the team (such as **FSU overview**), and every other team you follow is on a new **Watch list** page. Both are on the Sports channel and take a turn on Main, and each can be unticked under Pages on the settings page. Pick the top team at the start of Teams on the settings page; it is the same team the score ticker follows. If all your teams are of one kind, they share one page as before

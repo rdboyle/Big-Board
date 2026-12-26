@@ -40,7 +40,7 @@ const failed = (d, what) => (!d ? `<div class="err">Loading ${what}…</div>` : 
 async function load(name) {
   const mock = name === 'games' && new URLSearchParams(location.search).get('mock');
   try { S[name] = await (await fetch('api/' + name + (mock ? '?mock=' + encodeURIComponent(mock) : ''))).json(); } catch (e) { S[name] = { error: 'server not reachable' }; }
-  if (name === 'planes') S.planesAt = Date.now();
+  if (name === 'planes') S.planesAt = Date.now() - (S.planes.age || 0) * 1000;
   render(name);
 }
 function every(name, seconds) { load(name); setInterval(() => load(name), seconds * 1000); }
@@ -151,9 +151,9 @@ const altColor = (a) => (a == null ? '#c9d3dd' : a < 5000 ? '#3ecf6e' : a < 3000
 const altText = (a) => (a == null ? '' : a >= 18000 ? 'FL' + Math.round(a / 100) : a.toLocaleString());
 const trend = (v) => (v == null ? '' : v > 300 ? '↑' : v < -300 ? '↓' : '');
 // Where a plane is right now: its last reported position carried along its track at its speed for the seconds since
-// that report, so the arrows glide between updates instead of jumping.
+// that report (up to a minute), so the arrows glide between updates instead of jumping.
 function livePos(p) {
-  const dt = Math.min(20, Math.max(0, (Date.now() - (S.planesAt || Date.now())) / 1000)), K = Math.PI / 180;
+  const dt = Math.min(60, Math.max(0, (Date.now() - (S.planesAt || Date.now())) / 1000)), K = Math.PI / 180;
   let e = (p.lon - CFG.home.lon) * 69.05 * Math.cos(CFG.home.lat * K), n = (p.lat - CFG.home.lat) * 69.05;
   if (p.speed && p.track != null) { const mi = p.speed * 1.15078 * dt / 3600; e += mi * Math.sin(p.track * K); n += mi * Math.cos(p.track * K); }
   return { e, n, miles: Math.hypot(e, n) };
@@ -410,7 +410,7 @@ const R = {
       <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="num code" style="font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.flight || p.hex.toUpperCase())} <small class="mut" style="font-size:20px">${esc(p.type || '')}</small></span><span class="num code" style="font-size:28px;white-space:nowrap;color:${altColor(p.alt)}">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</span></div>
       <div class="row between mut" style="font-size:21px;gap:10px"><span style="white-space:nowrap">${p.miles} mi ${compass(p.bearing)}</span>${p.watch ? `<span style="color:${watchColor(p.watch)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.watch.word)}${p.typeName ? ` · ${esc(p.typeName)}` : ''}</span>` : (() => { const r = routeOf(p); return r ? `<span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.from.code)} → ${esc(r.to.code)} <span class="mut">${esc(r.to.city)}</span></span>` : '<span></span>'; })()}<span style="white-space:nowrap">${p.speed == null ? '' : p.speed + ' kt'}</span></div></div></div>`).join('');
     el.innerHTML = `<div class="tile flush" style="width:${MW}px;flex:none"><img class="fill" src="img/base-area" alt="" style="filter:brightness(.62) saturate(.8)"><img class="fill" src="img/lines-area" alt="" style="filter:brightness(2.1) contrast(1.1);opacity:.9"><div class="fill" data-psvg="${MW},${MH},1,p">${planeSvg(MW, MH, true, 'p')}</div></div>
-      <div class="tile grow" style="gap:2px;min-width:0;padding:22px 24px"><div class="lab acc">Overhead${d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div><div class="lab" style="padding-bottom:6px">${d.error ? 'Plane feed not answering' : `${on.length} on the map · ${inside} inside ${d.ringMiles} mi`}</div>
+      <div class="tile grow" style="gap:2px;min-width:0;padding:22px 24px"><div class="lab acc">Overhead${d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div><div class="lab" style="padding-bottom:6px">${d.error ? 'Plane feed not answering' : `${on.length} on the map · ${inside} inside ${d.ringMiles} mi${d.age >= 60 ? ` · ${Math.round(d.age / 60)} min old` : ''}`}</div>
       ${d.error ? `<div class="err" style="font-size:20px;padding-top:12px">Tried ${esc(d.network)} and none answered: ${esc(d.error)}</div>` : rows || '<div class="mut" style="font-size:24px;padding-top:12px">Nothing in the air nearby right now</div>'}${list.length > max ? `<div class="mut" style="font-size:19px;padding-top:8px">and ${list.length - max} more</div>` : ''}${d.fellBack ? `<div class="mut push" style="font-size:18px">${esc(d.fellBack.join(', '))} did not answer, so this is from ${esc(d.network || 'your receiver')}</div>` : ''}
       ${(d.noPosition || []).length ? `<div class="mut push" style="font-size:19px">Heard, no position: ${d.noPosition.map((q) => esc(q.flight || q.hex.toUpperCase()) + ' ' + q.rssi + ' dB').join(' · ')}</div>` : ''}</div>`;
   },
