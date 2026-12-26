@@ -10,9 +10,9 @@ header .stack{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
 #clock small{font-size:36px;margin-left:10px;color:var(--mut)}
 #clock .sec{font-size:36px;margin-left:7px;color:var(--mut);vertical-align:top;position:relative;top:12px;display:inline-block;width:41px}
 #clock .sec + small{margin-left:-41px;position:relative;top:1px}
-#world{font-size:26px;display:flex;gap:26px;align-items:baseline;line-height:44px}
+#world{font-size:21px;margin-bottom:-2px;display:flex;gap:26px;align-items:baseline;line-height:44px}
 #world::before{content:'\200b';font-family:var(--disp);font-size:44px;width:0;margin-right:-26px} /* keeps the times' bottom edge level with the big clock's at any size */
-#world b{color:var(--ink);font-family:var(--disp);font-weight:var(--dw);font-size:1.7em;line-height:1;margin-left:3px;font-variant-numeric:tabular-nums}
+#world b{color:var(--ink);font-family:var(--disp);font-weight:var(--dw);font-size:1.715em;line-height:1;margin-left:2px;font-variant-numeric:tabular-nums} /* 36px, like the seconds and AM/PM */
 h1{margin:0;font-size:91px;white-space:nowrap}
 #clock{position:relative;top:-6px} /* digits run from the top of the date to the bottom of the world clocks */
 #date{font-size:26px;line-height:30px}

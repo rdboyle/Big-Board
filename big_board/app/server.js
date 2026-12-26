@@ -18,7 +18,7 @@ const CFG = {};
 const merge = (base, over) => { for (const [k, v] of Object.entries(over)) { if (v === undefined) continue; if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object' && !Array.isArray(base[k])) merge(base[k], v); else base[k] = v; } return base; };
 // Home Assistant add-on options, named the way they appear on the Configuration tab. Blank means "not set".
 // Screen names as they appear in settings, and the page's own ids for them.
-const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', delays: 'delays', space: 'space', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', live: 'splive', overview: 'spover', season: 'spteam', sports: 'sports' };
+const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', delays: 'delays', space: 'space', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', live: 'splive', overview: 'spover', watchlist: 'spwatch', season: 'spteam', sports: 'sports' };
 function fromOptions(o) {
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined), num = (v) => (typeof v === 'number' && isFinite(v) ? v : undefined);
   const list = (v, f) => { const r = (Array.isArray(v) ? v : []).map(f).filter(Boolean); return r.length ? r : undefined; };
@@ -741,6 +741,11 @@ async function follows() {
   for (const f of CFG.sportsFollow || []) { const k = keyOf(f.espn || ESPN[f.name.toLowerCase()]); if (!k) continue; try { const t = await mainTeam(LEAGUES[k].path); if (t && t.name) out.push({ league: k, ...t }); } catch (e) { /* try again next time */ } }
   return out;
 }
+// The main team in every college sport it plays, as league and id ("cfb52"). These are the top team; everyone else followed is on the watch list.
+async function topKeys(leagues) {
+  const L = [...new Set(leagues)].filter((k) => COLLEGE.includes(k));
+  return new Set((await Promise.all(L.map((k) => mainTeam(LEAGUES[k].path).then((m) => m && k + m.id).catch(() => null)))).filter(Boolean));
+}
 const soccer = (k) => LEAGUES[k].path.startsWith('soccer');
 async function followSchedule(f, ttl) {
   return cached(`fsch:${f.league}:${f.id}`, ttl, async () => {
@@ -770,12 +775,13 @@ async function freshScore(f, g) {
   try { const h = (await sumRaw(f.league, g.id, 15)).header.competitions[0], u = h.competitors.find((x) => String(x.team.id) === String(f.id)), o = h.competitors.find((x) => x !== u); Object.assign(g, { us: u.score, them: o.score, detail: h.status.type.shortDetail || g.detail }); } catch (e) { /* the schedule's own score stands */ }
 }
 const playedIn = (rec) => rec.split('-').reduce((a, x) => a + (+x || 0), 0);
-// One card per followed team: the game on now, the last result and what is next.
+// One card per followed team: the game on now, the last result and what is next. top: it is the main team, so it goes on that team's own page.
 async function overview() {
   const list = await follows(), hot = ((cache.get('overview') || {}).v || {}).live;
   return cached('overview', hot ? 20 : 120, async () => {
+    const top = await topKeys(list.map((f) => f.league));
     const teams = await Promise.all(list.map(async (f) => {
-      const out = { league: f.league, leagueName: LEAGUES[f.league].name, sport: LEAGUES[f.league].path.split('/')[0], id: f.id, name: f.short || f.name, full: f.name, color: f.color };
+      const out = { top: top.has(f.league + f.id), league: f.league, leagueName: LEAGUES[f.league].name, sport: LEAGUES[f.league].path.split('/')[0], id: f.id, name: f.short || f.name, full: f.name, color: f.color };
       try {
         const { j, evs, now } = await teamEvents(f);
         out.record = (j.team && j.team.recordSummary) || ''; out.standing = (j.team && j.team.standingSummary) || '';
@@ -895,8 +901,8 @@ async function season() {
 // Everything ESPN has on a game: every team stat and every player's line. The games on now if there are any,
 // otherwise the main team's latest (or the latest of anyone followed).
 async function gameDeep(onlyLeague) {
-  const o = await overview(), main = new Set(); for (const k of COLLEGE) { try { const m = await mainTeam(LEAGUES[k].path); if (m) main.add(k + m.id); } catch (e) { /* skip */ } }
-  const T = o.teams.filter((t) => !onlyLeague || t.league === onlyLeague), isMain = (t) => main.has(t.league + t.id);
+  const o = await overview();
+  const T = o.teams.filter((t) => !onlyLeague || t.league === onlyLeague), isMain = (t) => t.top;
   let pick = T.filter((t) => t.live).sort((a, b) => isMain(b) - isMain(a)).slice(0, 4).map((t) => ({ t, g: t.live }));
   if (!pick.length) pick = T.filter((t) => t.last).sort((a, b) => isMain(b) - isMain(a) || b.last.t - a.last.t).slice(0, 1).map((t) => ({ t, g: t.last }));
   const games = [];
@@ -1732,7 +1738,7 @@ function screensOn() {
   if ((CFG.tideStations || []).length) on.push('tides');
   if (wlOn() || DEMO) on.push('today', 'wx', 'wx2');
   if ((CFG.lake && CFG.lake.gauge) || wlOn() || DEMO) on.push('lake'); // Water: the lake, the station's water balance, or both
-  if (hasTeams()) on.push('splive', 'spover');
+  if (hasTeams()) on.push('splive', 'spover', 'spwatch');
   if (hasTeams() && CFG.sportsTeamId) on.push('spteam');
   if (CFG.sportsFeed || process.env.SPORTS_FEED_FILE) on.push('sports');
   const ss = CFG.screenSeconds || {};
@@ -1753,7 +1759,7 @@ const maskCal = (c) => (/^https?:|^webcal:/.test(c) ? { saved: crypto.createHash
 async function settingsNow() {
   const cur = (CFG.currentStations || []).map(String), known = cur.length ? await allCurrentStations().catch(() => []) : [];
   const W = CFG.weatherlink || {};
-  return { theme: themeCfg(), themes: Object.entries(THEMES), startChannel: startChannel(), channels: Object.entries(CHANNELS), currentStations: cur.map((id) => ({ id, name: shortCurrent((known.find((x) => x.id === id) || { name: id }).name) })), home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', splive: 'Sports live now', spover: 'Sports overview', spteam: `${CFG.sportsShortName || 'Main team'} sports in season`, sports: CFG.sportsShortName || 'Sports' }),
+  return { theme: themeCfg(), themes: Object.entries(THEMES), startChannel: startChannel(), channels: Object.entries(CHANNELS), currentStations: cur.map((id) => ({ id, name: shortCurrent((known.find((x) => x.id === id) || { name: id }).name) })), home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', splive: 'Sports live now', spover: CFG.sportsTeamId ? `${CFG.sportsShortName || 'Top team'} overview` : 'Sports overview', spteam: `${CFG.sportsShortName || 'Main team'} sports in season`, spwatch: 'Watch list', sports: CFG.sportsShortName || 'Sports' }),
     weatherlink: { stationId: W.stationId || '', hasKey: !!W.apiKey, hasSecret: !!W.apiSecret }, climateStation: CFG.climateStation || '',
     adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0 }, launchSites: launchSites(), launchSiteNames: Object.entries(SPACE.SITES).map(([k, v]) => [k, v[0]]), watch: { ...watchCfg(), rareTypes: listTypes(watchCfg(), 'rare'), jetsTypes: listTypes(watchCfg(), 'jets') }, builtIn: { rare: [...RARE], jets: [...JETS] }, typeNames: Object.fromEntries([...new Set([...watchCfg().list, ...RARE, ...JETS, ...listTypes(watchCfg(), 'rare'), ...listTypes(watchCfg(), 'jets')])].map((x) => [x, typeName(x)]).filter((x) => x[1])),
     tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t.trim().split(/\s+/)[0], name: t.trim().split(/\s+/).slice(1).join(' ') || undefined } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge, nearName: CFG.lake.nearName || '', nearGauge: CFG.lake.nearGauge || '' } : null,
@@ -1891,7 +1897,7 @@ async function settingsApi(name, url, req, send) {
       const j = await getJson('http://supervisor/core/api/calendars', { Authorization: 'Bearer ' + process.env.SUPERVISOR_TOKEN });
       return send(200, JSON.stringify(j.map((c) => ({ id: c.entity_id, label: c.name }))));
     }
-    if (name === 'settings' && req.method === 'GET') return send(200, JSON.stringify({ ...(await settingsNow()), follows: await follows().catch(() => []) }));
+    if (name === 'settings' && req.method === 'GET') return send(200, JSON.stringify({ ...(await settingsNow()), follows: await follows().catch(() => []), topTeams: [...(await Promise.race([topKeys(COLLEGE), new Promise((r) => setTimeout(r, 6000, []))]))] }));
     if (name === 'settings' && (req.method === 'POST' || req.method === 'DELETE')) {
       // the header below can't be sent by another website without permission, which is what stops one from changing settings
       if (req.headers['x-big-board'] !== '1') return send(403, JSON.stringify({ error: 'Not allowed' }));

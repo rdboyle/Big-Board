@@ -1,7 +1,7 @@
 // Channels: the Main rotation, plus Weather and Sports channels that stay up until you leave them.
 // Remote or keyboard: left/right change page, up/down open the menu, play-pause (or Space, or select) holds the page,
 // Back (Escape or Backspace) returns to Main. In the menu, left/right pick the channel, up/down the page, select goes there. Loaded after app.js and shares its helpers.
-const EXTRA = [['wradar', 'Radar'], ['whour', 'Forecast'], ['walert', 'Alerts'], ['wyear', 'Year'], ['splive', 'Live'], ['spover', 'Overview'], ['spgame', 'Game']];
+const EXTRA = [['wradar', 'Radar'], ['whour', 'Forecast'], ['walert', 'Alerts'], ['wyear', 'Year'], ['splive', 'Live'], ['spover', 'Overview'], ['spwatch', 'Watch list'], ['spgame', 'Game']];
 function addScreen(id) { if ($('s-' + id)) return; const el = document.createElement('section'); el.id = 's-' + id; el.className = 'screen' + (id === 'wradar' ? ' split' : ''); $('screens').appendChild(el); }
 EXTRA.forEach(([id]) => addScreen(id));
 $('stage').insertAdjacentHTML('beforeend', '<div id="toast" aria-live="polite"></div>');
@@ -14,19 +14,22 @@ function buildChannels() {
   const own = ['today', 'wx', 'wx2', 'lake'].filter(has);
   // which category each page sits under; pages of one category stay together
   const G = (o) => Object.fromEntries(Object.entries(o).flatMap(([n, ids]) => ids.map((id) => [id, n]))), together = (c) => { const order = Object.values(c.groups).filter((g, i, a) => a.indexOf(g) === i), at = (s) => order.indexOf(c.groups[s[0]]); return { ...c, list: c.list.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]) }; };
-  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN.filter((s) => s[0] !== 'splive' || liveShows()).flatMap((s) => (s[0] === 'spteam' ? teamPages() : [s])), groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['splive', 'spover', ...teamPages().map((s) => s[0]), 'sports'] }) },
+  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN.filter((s) => (s[0] !== 'splive' || liveShows()) && (s[0] !== 'spwatch' || watching)).flatMap((s) => (s[0] === 'spteam' ? teamPages() : s[0] === 'spover' ? [overPage()] : [s])), groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['splive', 'spover', ...teamPages().map((s) => s[0]), 'spwatch', 'sports'] }) },
     { id: 'weather', name: 'Weather', list: [...pick('wradar', 'whour', 'walert'), ...pick(...own), ...(CFG.hasYear ? pick('wyear') : [])], groups: G({ Now: ['wradar', 'whour', 'walert', 'today'], History: ['wx', 'wx2', 'lake', 'wyear'] }) },
-    { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'On now': ['splive'], 'My teams': ['spover', ...teamPages().map((s) => s[0]), 'spgame', 'sports'], Scores: LG }) }].map(together);
+    { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'On now': ['splive'], 'My teams': ['spover', ...teamPages().map((s) => s[0]), 'spwatch', 'spgame', 'sports'], Scores: LG }) }].map(together);
 }
 // The Live page is in the list while games are on. It is not pulled out from under anyone looking at it: it goes once the board moves on.
 const liveShows = () => !S.live || S.live.count > 0 || (!!SCREENS[current] && SCREENS[current][0] === 'splive');
 // a page for each sport the main team has in season; before the first answer there are none
-const TEAM_TAB = { cfb: 'Football', cbb: "Men's", wcbb: "Women's", cbase: 'Baseball', csoft: 'Softball', wsoc: "Women's", msoc: "Men's", vball: 'Volleyball' };
+const TEAM_TAB = { cfb: 'Football', cbb: 'M', wcbb: 'W', cbase: 'Baseball', csoft: 'Softball', wsoc: 'W', msoc: 'M', vball: 'Volleyball' };
 let inSeason = [];
 const teamPages = () => { const T = inSeason; return T.map((t) => ['spteam-' + t.league, t.kind === 'basketball' || t.kind === 'soccer' ? (T.filter((x) => x.kind === t.kind).length > 1 ? TEAM_TAB[t.league] + ' ' : '') + t.kind[0].toUpperCase() + t.kind.slice(1) : TEAM_TAB[t.league]]); };
+// The top team has the overview to itself and everyone else followed is on the watch list. With only one of the two, one page has them all.
+let topOver = false, watching = false; // both wait for the first answer
+const overPage = () => ['spover', topOver && CFG.sports.short !== 'Sports' ? CFG.sports.short + ' overview' : 'Overview'];
 // leagues with nothing on now, coming up or just finished are left out
 function sportsList(pick) {
-  const l = [...pick(...(liveShows() ? ['splive'] : []), ...(CFG.hasTeams ? ['spover'] : [])), ...teamPages(), ...pick(...(CFG.hasTeams ? ['spgame'] : []), ...LG.filter((k) => !S['scores-' + k] || (S['scores-' + k].games || []).length), 'sports')];
+  const l = [...pick(...(liveShows() ? ['splive'] : [])), ...(CFG.hasTeams ? [overPage()] : []), ...teamPages(), ...pick(...(CFG.hasTeams ? [...(watching ? ['spwatch'] : []), 'spgame'] : []), ...LG.filter((k) => !S['scores-' + k] || (S['scores-' + k].games || []).length), 'sports')];
   return l.length ? l : [['spover', 'Overview']];
 }
 function setChannel(n, screen) {
@@ -84,7 +87,7 @@ function startChannels() {
   const r = CFG.region, m = $('s-wradar');
   m.innerHTML = `<div class="map" id="m-wradar"><img class="full" src="img/base-region" alt=""><div id="loop"></div><img class="full lines" src="img/lines-region" alt=""><svg class="full" id="wr-over" viewBox="0 0 1480 880"></svg><div id="wr-time" class="num"></div><div id="wr-note"></div></div><aside id="a-wradar"></aside>`;
   every('alerts', 60); every('hourly', 900); if (CFG.hasYear) every('wxyear', 21600);
-  loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); else { if (CFG.screens.includes('spover')) load('overview'); if (CFG.screens.includes('spteam') && (SCREENS[current][0].startsWith('spteam') || inSeason.some((t) => t.live))) load('season'); if (CFG.screens.includes('splive') && (onLive() || ++liveSkips % 4 === 0)) load('live'); } }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
+  loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); else { if (CFG.screens.includes('spover') || CFG.screens.includes('spwatch')) load('overview'); if (CFG.screens.includes('spteam') && (SCREENS[current][0].startsWith('spteam') || inSeason.some((t) => t.live))) load('season'); if (CFG.screens.includes('splive') && (onLive() || ++liveSkips % 4 === 0)) load('live'); } }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
   loadLoop(); setInterval(loadLoop, 60000); setInterval(stepLoop, 450);
 }
 
@@ -249,6 +252,8 @@ R.season = () => {
   refreshSports();
 };
 const SEASON_ROWS = 16;
+const SHORT_SPORT = { cbb: 'M Basketball', wcbb: 'W Basketball', msoc: 'M Soccer', wsoc: 'W Soccer' };
+const sportName = (t) => SHORT_SPORT[t.league] || t.leagueName.replace(/^College (.)/, (m, c) => c.toUpperCase());
 const TEAM_SPORT = { cbb: "Men's basketball", wcbb: "Women's basketball", msoc: "Men's soccer", wsoc: "Women's soccer" };
 const nth = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 function teamPage(t) {
@@ -273,19 +278,25 @@ function teamPage(t) {
 // ---------- the teams you follow, one card each ----------
 const gameDay = (g) => { const x = new Date(g.t), n = new Date(), days = Math.round((new Date(x).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 86400000); return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : days > 0 && days < 7 ? x.toLocaleDateString('en-US', { weekday: 'long' }) : x.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); };
 R.overview = () => {
-  const el = $('s-spover'), bad = failed(S.overview, 'teams'); if (bad) { el.innerHTML = `<div class="tile grow">${bad}</div>`; return; }
-  const T = S.overview.teams.slice().sort((a, b) => !!b.live - !!a.live || (a.next ? a.next.t : 9e15) - (b.next ? b.next.t : 9e15) || (b.last ? b.last.t : 0) - (a.last ? a.last.t : 0));
+  const bad = failed(S.overview, 'teams'); if (bad) { for (const id of ['spover', 'spwatch']) $('s-' + id).innerHTML = `<div class="tile grow">${bad}</div>`; return; }
+  const all = S.overview.teams, top = all.filter((t) => t.top), rest = all.filter((t) => !t.top);
+  topOver = top.length > 0; watching = topOver && rest.length > 0;
+  teamCards($('s-spover'), topOver ? top : all, topOver); teamCards($('s-spwatch'), rest); refreshSports();
+};
+// bySport: every card is the same team, so the sport is the large name
+function teamCards(el, list, bySport) {
+  const T = list.slice().sort((a, b) => !!b.live - !!a.live || (a.next ? a.next.t : 9e15) - (b.next ? b.next.t : 9e15) || (b.last ? b.last.t : 0) - (a.last ? a.last.t : 0));
   const n = Math.min(T.length, 12), cols = n <= 4 ? 2 : 3, rows = Math.max(2, Math.ceil(n / cols)), big = rows <= 2, tight = rows > 3;
   const card = (t) => {
     const L = t.live, P = t.last, N = t.next, vs = (g) => (g.home || g.neutral ? 'vs ' : 'at ') + (g.rank ? '#' + g.rank + ' ' : '') + g.opp;
     const res = P ? `<div class="row" style="gap:14px;font-size:${big ? 30 : 25}px;white-space:nowrap"><span class="num" style="font-size:${big ? 46 : 34}px;color:${P.won ? 'var(--good)' : P.won === false ? 'var(--bad)' : 'var(--ink)'}">${P.won ? 'W' : P.won === false ? 'L' : 'T'} ${esc(P.us ?? '')}–${esc(P.them ?? '')}</span><span style="overflow:hidden;text-overflow:ellipsis">${esc(vs(P))}</span><span class="mut" style="margin-left:auto">${gameDay(P)}</span></div>` : '';
     const nx = N ? `<div class="row between" style="font-size:${big ? 30 : 25}px;white-space:nowrap;gap:14px"><span style="overflow:hidden;text-overflow:ellipsis"><span class="mut">Next</span> ${esc(vs(N))}</span></div>${tight ? '' : `<div class="mut" style="font-size:${big ? 26 : 22}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gameDay(N)}${N.tba ? '' : ', ' + time(N.t)}${N.tv ? ' · ' + esc(N.tv) : ''}</div>`}` : '<div class="mut" style="font-size:24px">No games scheduled</div>';
-    const now = L ? `<div class="row" style="gap:18px;white-space:nowrap"><span class="num" style="font-size:${big ? 76 : 54}px">${esc(L.us ?? 0)}–${esc(L.them ?? 0)}</span><div style="min-width:0"><div style="font-size:27px;color:#ffd27a">● ${esc(L.detail)}</div><div style="font-size:26px;overflow:hidden;text-overflow:ellipsis">${esc(vs(L))}</div></div></div>` : '';
-    return `<div class="tile" style="padding:${tight ? '12px 20px' : '22px 26px'};gap:${tight ? 4 : 10}px;border-left:10px solid ${esc(t.color || '#556')};${L ? 'border-color:#ffd27a' : ''}"><div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:${tight ? 4 : 10}px"><div class="row between"><span class="row" style="gap:12px;min-width:0"><span class="acc">${sportIcon(t.sport + ' ' + t.leagueName, big ? 40 : 30)}</span><span class="lab" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.leagueName)}</span></span><span style="font-size:${big ? 26 : 22}px;white-space:nowrap">${esc(t.record)}${t.group ? ` <span class="mut">· ${esc(t.group.record)} ${esc(t.group.name)}</span>` : ''}</span></div>
-      <div class="num" style="font-size:calc(${big ? 60 : tight ? 36 : 46}px * var(--name));white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.name)}${t.standing && !tight ? ` <small class="mut" style="font-size:24px;font-weight:500">${esc(t.standing)}</small>` : ''}</div>${t.error ? '<div class="err">Not answering right now</div>' : now || (tight && N ? '' : res)}${L || t.error ? '' : nx}</div>${L || t.error || !N ? '' : `<div class="num acc" style="flex:none;align-self:flex-end;white-space:nowrap;font-size:${big ? 72 : tight ? 38 : 54}px;line-height:1" data-until="${N.t}" data-tba="${N.tba ? 1 : 0}">${untilGame(N.t, N.tba)}</div>`}</div>`;
+    const now = L ? `<div class="row" style="gap:18px;white-space:nowrap"><span class="num" style="font-size:${big ? 76 : 54}px">${esc(L.us ?? 0)}–${esc(L.them ?? 0)}</span><div style="min-width:0"><div class="acc" style="font-size:27px">● ${esc(L.detail)}</div><div style="font-size:26px;overflow:hidden;text-overflow:ellipsis">${esc(vs(L))}</div></div></div>` : '';
+    return `<div class="tile" style="padding:${tight ? '12px 20px' : '22px 26px'};gap:${tight ? 4 : 10}px;border-left:10px solid ${esc(t.color || '#556')};${L ? 'border-color:var(--acc)' : ''}"><div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:${tight ? 4 : 10}px"><div class="row between"><span class="row" style="gap:12px;min-width:0"><span class="acc">${sportIcon(t.sport + ' ' + t.leagueName, big ? 40 : 30)}</span><span class="lab" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(bySport ? t.name : t.leagueName)}</span></span><span style="font-size:${big ? 26 : 22}px;white-space:nowrap">${esc(t.record)}${t.group ? ` <span class="mut">· ${esc(t.group.record)} ${esc(t.group.name)}</span>` : ''}</span></div>
+      <div class="num" style="font-size:calc(${big ? 60 : tight ? 36 : 46}px * var(--name));white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(bySport ? sportName(t) : t.name)}${t.standing && !tight ? ` <small class="mut" style="font-size:24px;font-weight:500">${esc(t.standing)}</small>` : ''}</div>${t.error ? '<div class="err">Not answering right now</div>' : now || (tight && N ? '' : res)}${L || t.error ? '' : nx}</div>${L || t.error || !N ? '' : `<div class="num acc" style="flex:none;align-self:flex-end;white-space:nowrap;font-size:${big ? 72 : tight ? 38 : 54}px;line-height:1" data-until="${N.t}" data-tba="${N.tba ? 1 : 0}">${untilGame(N.t, N.tba)}</div>`}</div>`;
   };
   el.innerHTML = n ? `<div style="flex:1;display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:20px">${T.slice(0, n).map(card).join('')}</div>` : '<div class="tile grow" style="justify-content:center;align-items:center"><div style="font-size:36px">Pick your teams in settings</div></div>';
-};
+}
 
 // ---------- one game, all of it ----------
 const CATS = { football: [['passing', 'Passing', 2], ['rushing', 'Rushing', 4], ['receiving', 'Receiving', 5], ['defensive', 'Defense', 5], ['interceptions', 'Interceptions', 2], ['kicking', 'Kicking', 1]] };

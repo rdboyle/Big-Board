@@ -5,7 +5,7 @@ const S = {};            // latest data per feed
 let CFG = null;
 // The chance of rain has its own column, so the wording that repeats it is dropped to keep the text short.
 const shortSky = (t) => (t || '').replace(/\b(Slight Chance|Chance|Likely|Isolated|Scattered)\b ?/g, '').replace(/Thunderstorms/g, 'T-storms').replace(/ And /g, ' and ').replace(/ then /g, ', then ').replace(/\s+/g, ' ').trim();
-const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['splive', 'Live'], ['spover', 'Overview'], ['spteam', 'In season'], ['sports', 'Sports']];
+const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['splive', 'Live'], ['spover', 'Overview'], ['spteam', 'In season'], ['spwatch', 'Watch list'], ['sports', 'Sports']];
 let SCREENS = ALL_SCREENS, SCREENS_MAIN = ALL_SCREENS; // SCREENS is the channel on now; see channels.js
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
@@ -979,9 +979,15 @@ let fitKey = ''; if (document.fonts) document.fonts.ready.then(() => { fitKey = 
 function fitWorld() {
   const w = $('world'), box = document.querySelector('header'), k = w.textContent.length + '|' + (CHANS[chan] ? chanId() + SCREENS.length : ''); if (k === fitKey) return; fitKey = k;
   const room = CHANS[chan] ? navRoom() : 0, edge = box.clientWidth - (room ? room + 30 : 0);
-  let px = 26; w.style.fontSize = '';
-  while (px > 15 && w.scrollWidth && w.offsetLeft + w.scrollWidth > edge) w.style.fontSize = --px + 'px';
+  let px = 21; w.style.fontSize = '';
+  while (px > 12 && w.scrollWidth && w.offsetLeft + w.scrollWidth > edge) w.style.fontSize = --px + 'px';
 }
+// The extra clocks go by three letters: the usual code for a big city, otherwise the start of the name. A name of three letters or fewer stays as typed.
+const CITY3 = { tokyo: 'TYO', 'new york': 'NYC', 'los angeles': 'LAX', 'san francisco': 'SFO', 'hong kong': 'HKG', honolulu: 'HNL', phoenix: 'PHX', dubai: 'DXB', shanghai: 'SHA', beijing: 'BJS', mumbai: 'BOM', kolkata: 'CCU', 'sao paulo': 'SAO', 'buenos aires': 'BUE', 'mexico city': 'MEX', moscow: 'MOW', rome: 'ROM', reykjavik: 'KEF', 'cape town': 'CPT', mountain: 'MTN' };
+const clock3 = (name) => {
+  const n = String(name).trim(), k = n.normalize('NFD').replace(/[\u0300-\u036f]/g, ''), w = k.split(/[^\p{L}\p{N}]+/u).filter(Boolean); if (n.length <= 3 || !w.length) return n;
+  return CITY3[w.join(' ').toLowerCase()] || (w.length > 2 ? w[0][0] + w[1][0] + w[2][0] : w.length === 2 ? w[0][0] + (w[1] + w[0].slice(1)).slice(0, 2) : w[0].slice(0, 3)).toUpperCase();
+};
 function tick() {
   const now = new Date();
   const hm = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).split(' ');
@@ -992,7 +998,7 @@ function tick() {
   $('world').innerHTML = (CFG.worldClock || []).map((z) => {
     const utc = z.tz === 'UTC', t = now.toLocaleTimeString('en-US', utc ? { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { timeZone: z.tz, hour: 'numeric', minute: '2-digit' });
     const day = now.toLocaleDateString('en-US', { timeZone: z.tz, weekday: 'short' });
-    return `<span>${esc(z.name)} <b>${utc ? t + 'Z' : t}</b>${day !== here ? ' ' + day : ''}</span>`;
+    return `<span>${esc(clock3(z.name))} <b>${utc ? t + 'Z' : t}</b>${day !== here ? ' ' + day : ''}</span>`;
   }).join('');
   fitWorld();
   if (!CFG.setup.done) return; // the setup message has no screens to rotate
