@@ -152,6 +152,30 @@ body.ticker-on #glass{bottom:69px;height:4px}
 .bx td{text-align:right;padding:2px;white-space:nowrap;overflow:hidden}
 .bx td:first-child{text-align:left;text-overflow:ellipsis;font-family:var(--body)}
 .bx .st td:first-child{font-weight:600}
+/* the Live page */
+body.t-splitflap .side,body.t-sectional .side,body.t-christmas .side{--name:.8}body.t-almanac .side,body.t-eink .side{--name:.7} /* wide fonts in the smallest cards */
+#s-splive.on{flex-direction:column;gap:18px}
+.lv-bands{display:flex;flex-direction:column}
+.lv-band{display:flex;gap:20px}
+.lv-sport{width:200px;flex:none;display:flex;align-items:center;align-self:flex-start;gap:12px;padding-top:6px;line-height:1.15}
+.lv-sport .num{font-size:calc(32px * var(--name))}
+.lv-sport .mut{font-size:22px}
+.lv-grid{flex:1;min-width:0;display:grid}
+.lv{padding:2px 16px;gap:1px;justify-content:center}
+.lv.mine{border:2px solid var(--acc);background:linear-gradient(rgba(var(--team-rgb),.25),rgba(var(--team-rgb),.25)),var(--tile)}
+.lv-top{display:flex;justify-content:space-between;gap:10px;font-size:var(--lv-s);line-height:1.2;white-space:nowrap}
+.lv-top span:last-child{overflow:hidden;text-overflow:ellipsis}
+.lv-team{display:flex;align-items:center;gap:10px;line-height:1.05}
+.lv-team i{width:6px;height:calc(var(--lv-n) * .85);border-radius:3px;flex:none;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 40%,transparent)}
+.lv-team b{font-size:calc(var(--lv-s) * .8)}
+.lv-name{flex:1;min-width:0;font-size:calc(var(--lv-n) * var(--name));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-bottom:.16em;margin-bottom:-.16em}
+.lv-name small{font-size:.68em}
+.lv-pts{font-size:var(--lv-p)}
+.side .lv{flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:10px;padding:2px 12px}
+.side .lv-pts{font-size:calc(var(--lv-p) * var(--name))}
+.side .lv-top{flex:none;width:96px;font-size:calc(var(--lv-s) * (.35 + .65 * var(--name)));flex-direction:column;align-items:flex-end;gap:2px;font-family:var(--data)}
+.side .lv-top span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.side .lv-teams{flex:1;min-width:0}
 #gear{position:absolute;left:40px;bottom:7px;display:flex;align-items:center;gap:8px;color:var(--mut);font-size:20px;text-decoration:none;z-index:6}
 body.ticker-on #gear{display:none}
 

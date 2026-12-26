@@ -1,7 +1,7 @@
 // Channels: the Main rotation, plus Weather and Sports channels that stay up until you leave them.
 // Remote or keyboard: left/right change page, up/down open the menu, play-pause (or Space, or select) holds the page,
 // Back (Escape or Backspace) returns to Main. In the menu, left/right pick the channel, up/down the page, select goes there. Loaded after app.js and shares its helpers.
-const EXTRA = [['wradar', 'Radar'], ['whour', 'Forecast'], ['walert', 'Alerts'], ['wyear', 'Year'], ['spover', 'Overview'], ['spgame', 'Game']];
+const EXTRA = [['wradar', 'Radar'], ['whour', 'Forecast'], ['walert', 'Alerts'], ['wyear', 'Year'], ['splive', 'Live'], ['spover', 'Overview'], ['spgame', 'Game']];
 function addScreen(id) { if ($('s-' + id)) return; const el = document.createElement('section'); el.id = 's-' + id; el.className = 'screen' + (id === 'wradar' ? ' split' : ''); $('screens').appendChild(el); }
 EXTRA.forEach(([id]) => addScreen(id));
 $('stage').insertAdjacentHTML('beforeend', '<div id="toast" aria-live="polite"></div>');
@@ -14,13 +14,15 @@ function buildChannels() {
   const own = ['today', 'wx', 'wx2', 'lake'].filter(has);
   // which category each page sits under; pages of one category stay together
   const G = (o) => Object.fromEntries(Object.entries(o).flatMap(([n, ids]) => ids.map((id) => [id, n]))), together = (c) => { const order = Object.values(c.groups).filter((g, i, a) => a.indexOf(g) === i), at = (s) => order.indexOf(c.groups[s[0]]); return { ...c, list: c.list.map((s, i) => [s, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]) }; };
-  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN, groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['spover', 'sports'] }) },
+  CHANS = [{ id: 'main', name: 'Main', list: SCREENS_MAIN.filter((s) => s[0] !== 'splive' || liveShows()), groups: G({ Home: ['home'], Aviation: ['planes', 'cats', 'delays'], Space: ['space'], Weather: ['radar', 'today', 'wx', 'wx2', 'lake', 'tides'], Sports: ['splive', 'spover', 'sports'] }) },
     { id: 'weather', name: 'Weather', list: [...pick('wradar', 'whour', 'walert'), ...pick(...own), ...(CFG.hasYear ? pick('wyear') : [])], groups: G({ Now: ['wradar', 'whour', 'walert', 'today'], History: ['wx', 'wx2', 'lake', 'wyear'] }) },
-    { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'My teams': ['spover', 'spgame', 'sports'], Scores: LG }) }].map(together);
+    { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'On now': ['splive'], 'My teams': ['spover', 'spgame', 'sports'], Scores: LG }) }].map(together);
 }
+// The Live page is in the list while games are on. It is not pulled out from under anyone looking at it: it goes once the board moves on.
+const liveShows = () => !S.live || S.live.count > 0 || (!!SCREENS[current] && SCREENS[current][0] === 'splive');
 // leagues with nothing on now, coming up or just finished are left out
 function sportsList(pick) {
-  const l = pick(...(CFG.hasTeams ? ['spover', 'spgame'] : []), ...LG.filter((k) => !S['scores-' + k] || (S['scores-' + k].games || []).length), 'sports');
+  const l = pick(...(liveShows() ? ['splive'] : []), ...(CFG.hasTeams ? ['spover', 'spgame'] : []), ...LG.filter((k) => !S['scores-' + k] || (S['scores-' + k].games || []).length), 'sports');
   return l.length ? l : [['spover', 'Overview']];
 }
 function setChannel(n, screen) {
@@ -64,20 +66,21 @@ function touchBar() {
 }
 function touchBarMark() { document.querySelectorAll('#chanbar [data-c]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.c === chan)); }
 let scoresAt = 0;
-function loadScores(now) { if (!now && Date.now() - scoresAt < 25000) return; scoresAt = Date.now(); LG.forEach((k) => load('scores-' + k)); if (CFG.hasTeams) { load('overview'); load('game'); } }
-// a league that empties or fills changes the page list; the page on screen stays put
+function loadScores(now) { if (!now && Date.now() - scoresAt < 25000) return; scoresAt = Date.now(); load('live'); LG.forEach((k) => load('scores-' + k)); if (CFG.hasTeams) { load('overview'); load('game'); } }
+// a league that empties or fills changes the page list, and so does the Live page, on Main too; the page on screen stays put
 function refreshSports() {
   const c = CHANS.find((x) => x.id === 'sports'); if (!c) return;
-  const at = chanId() === 'sports' && SCREENS[current] ? SCREENS[current][0] : null;
+  const at = chanId() !== 'weather' && SCREENS[current] ? SCREENS[current][0] : null, was = SCREENS.map((s) => s[0]).join();
   buildChannels(); if (at === null) return;
-  SCREENS = CHANS[chan].list; const i = SCREENS.findIndex((s) => s[0] === at);
+  SCREENS = CHANS[chan].list; if (SCREENS.map((s) => s[0]).join() === was) return;
+  const i = SCREENS.findIndex((s) => s[0] === at);
   if (i < 0) go(0); else { current = i; if (!alertUntil) show(); }
 }
 function startChannels() {
   const r = CFG.region, m = $('s-wradar');
   m.innerHTML = `<div class="map" id="m-wradar"><img class="full" src="img/base-region" alt=""><div id="loop"></div><img class="full lines" src="img/lines-region" alt=""><svg class="full" id="wr-over" viewBox="0 0 1480 880"></svg><div id="wr-time" class="num"></div><div id="wr-note"></div></div><aside id="a-wradar"></aside>`;
   every('alerts', 60); every('hourly', 900); if (CFG.hasYear) every('wxyear', 21600);
-  loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); else if (CFG.screens.includes('spover')) load('overview'); }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
+  loadScores(true); setInterval(() => { if (chanId() === 'sports') loadScores(); else { if (CFG.screens.includes('spover')) load('overview'); if (CFG.screens.includes('splive') && (onLive() || ++liveSkips % 4 === 0)) load('live'); } }, 30000); setInterval(() => { if (chanId() !== 'sports') loadScores(); }, 600000);
   loadLoop(); setInterval(loadLoop, 60000); setInterval(stepLoop, 450);
 }
 
@@ -199,6 +202,41 @@ function untilGame(t, tba) {
 setInterval(() => document.querySelectorAll('#s-spover [data-until]').forEach((e) => { e.textContent = untilGame(+e.dataset.until, e.dataset.tba === '1'); }), 5000);
 // "College Football Playoff Quarterfinal at the Rose Bowl" is too long for a box: the round, then the bowl
 const gameNote = (n) => n.replace(/^College Football Playoff (.*?)(?: Game)?(?: at the (.*))?$/, (_, a, b) => 'Playoff ' + a + (b ? ' · ' + b : '')).replace(/^NCAA (?:Men's|Women's) Basketball Championship - /, 'NCAA · ').replace(/ Presented by .*/, '');
+// ---------- everything being played now, by sport ----------
+// A band for each sport. The fewer games there are, the bigger their cards; past what the smallest size holds, the page turns.
+// cols, then the least and most height of a card, its text sizes, and whether the clock goes beside the teams instead of above them
+const LIVE_SIZES = [{ c: 2, min: 230, max: 270, name: 58, pts: 72, sub: 30 }, { c: 3, min: 160, max: 200, name: 42, pts: 52, sub: 25 }, { c: 4, min: 124, max: 150, name: 33, pts: 40, sub: 22 }, { c: 5, min: 92, max: 122, name: 27, pts: 29, sub: 19 }, { c: 6, min: 70, max: 82, name: 27, pts: 31, sub: 20, side: true }];
+const LIVE_H = 860, LIVE_GAP = 10, BAND_GAP = 24;
+let livePage = 0, liveSecs = 0, livePages = 1, liveSkips = 0;
+const onLive = () => !!SCREENS[current] && SCREENS[current][0] === 'splive' && !alertUntil;
+function liveArrive() { livePage = liveSecs = 0; if (S.live) R.live(); load('live'); }
+setInterval(() => { if (!onLive() || paused || menuAt || livePages < 2) return; if (++liveSecs % 15 === 0) { livePage++; drawLive(); } }, 1000);
+R.live = () => { drawLive(); refreshSports(); };
+// the bands of each page: the largest size where everything fits on one, or else the smallest over several
+function liveLayout(sports) {
+  const rowsOf = (n, z) => Math.ceil(n / z.c), tall = (rows, bands, h) => rows * h + (rows - bands) * LIVE_GAP + (bands - 1) * BAND_GAP;
+  const all = (z) => sports.reduce((n, s) => n + rowsOf(s.games.length, z), 0), z = LIVE_SIZES.find((x) => tall(all(x), sports.length, x.min) <= LIVE_H) || LIVE_SIZES[LIVE_SIZES.length - 1];
+  const pages = [[]]; let rows = 0;
+  for (const s of sports) for (let i = 0; i < s.games.length; i += z.c) {
+    let pg = pages[pages.length - 1], b = pg[pg.length - 1]; const same = b && b.sport === s.sport;
+    if (pg.length && tall(rows + 1, pg.length + (same ? 0 : 1), z.min) > LIVE_H) { pages.push(pg = []); rows = 0; b = null; }
+    if (!b || b.sport !== s.sport) pg.push(b = { ...s, total: s.games.length, games: [] });
+    b.games.push(...s.games.slice(i, i + z.c)); rows++;
+  }
+  const fit = (pg) => { const r = pg.reduce((n, b) => n + rowsOf(b.games.length, z), 0); return Math.min(z.max, Math.floor((LIVE_H - tall(r, pg.length, 0)) / r)); };
+  return { z, pages, h: Math.min(...pages.map(fit)) }; // one height for every page, so cards don't change size as they turn
+}
+function drawLive() {
+  const el = $('s-splive'), bad = failed(S.live, 'live games'); if (bad) { el.innerHTML = `<div class="tile grow">${bad}</div>`; return; }
+  const d = S.live, gone = d.missing.length ? `<span class="lab" style="text-transform:none">Not answering: ${esc(d.missing.slice(0, 3).join(', '))}${d.missing.length > 3 ? ` and ${d.missing.length - 3} more` : ''}</span>` : '';
+  if (!d.count) { livePages = 1; el.innerHTML = `<div class="tile grow" style="justify-content:center;align-items:center"><div style="font-size:36px">No games on right now</div>${gone}</div>`; return; }
+  const { z, pages, h } = liveLayout(d.sports); livePages = pages.length; const pg = livePage % livePages;
+  const team = (t, o, g) => `<div class="lv-team"><i style="background:${esc(t.color || '#667')}"></i><span class="num lv-name">${t.rank ? `<small class="acc">${t.rank}</small> ` : ''}${esc(z.side ? t.abbr || t.name : t.name)}</span>${g.ball && g.ball === t.id ? '<b class="acc">●</b>' : ''}<span class="num lv-pts ${+t.score < +o.score ? 'mut' : ''}">${esc(t.score ?? '')}</span></div>`;
+  const card = (g) => `<div class="tile lv ${g.mine ? 'mine' : ''}"><div class="lv-top"><span class="${g.redZone ? 'bad' : 'acc'}">${esc(g.detail)}</span><span class="mut">${esc(!z.side && g.down ? g.down : g.league)}</span></div><div class="lv-teams">${team(g.away, g.home, g)}${team(g.home, g.away, g)}</div></div>`;
+  el.innerHTML = `<div class="row between"><div class="lab acc">Live now · ${d.count} game${d.count === 1 ? '' : 's'}</div>${gone}<div class="lab">${livePages > 1 ? `${pg + 1} of ${livePages}` : ''}</div></div>
+    <div class="lv-bands ${z.side ? 'side' : ''}" style="gap:${BAND_GAP}px;--lv-n:${z.name}px;--lv-p:${z.pts}px;--lv-s:${z.sub}px">${pages[pg].map((b) => `<div class="lv-band"><div class="lv-sport"><span class="acc">${sportIcon(b.sport, 40)}</span><div><div class="num">${esc(b.name)}</div><div class="mut">${b.total} on</div></div></div><div class="lv-grid" style="gap:${LIVE_GAP}px;grid-template-columns:repeat(${z.c},minmax(0,1fr));grid-auto-rows:${h}px">${b.games.map(card).join('')}</div></div>`).join('')}</div>`;
+}
+
 // ---------- the teams you follow, one card each ----------
 const gameDay = (g) => { const x = new Date(g.t), n = new Date(), days = Math.round((new Date(x).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 86400000); return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : days > 0 && days < 7 ? x.toLocaleDateString('en-US', { weekday: 'long' }) : x.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); };
 R.overview = () => {

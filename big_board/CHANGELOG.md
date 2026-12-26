@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- A Live page shows every game being played right now, grouped by sport, in all 16 leagues the board knows and not only the ones with a scoreboard page. Cards shrink as more games are on, and teams you follow are outlined. It comes first on the Sports channel and takes a turn on Main, only while games are on. Untick **Sports live now** under Pages on the settings page to keep it off Main
+
 ## 0.4.9
 
 - The Weather channel's hourly page is clearly a forecast: a large "Hourly forecast" title that says how far ahead it runs, a time scale that starts at "Now", "Rain odds" instead of "Rain", and "Forecast" in the page list

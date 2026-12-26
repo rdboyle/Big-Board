@@ -16,7 +16,7 @@ configuration:
     description: How long each screen shows before the next, unless it has its own time below. Home gets twice this unless you set it.
   screen_times:
     name: Screen times
-    description: Give any screen its own time in seconds. 0 takes it out of the rotation. Screens are home, planes, metars, delays, space, radar, tides, today, month, wind, water, overview and sports.
+    description: Give any screen its own time in seconds. 0 takes it out of the rotation. Screens are home, planes, metars, delays, space, radar, tides, today, month, wind, water, live, overview and sports.
   metar_map:
     name: METARs map
     description: chart (light, like an aeronautical chart; the default) or satellite.

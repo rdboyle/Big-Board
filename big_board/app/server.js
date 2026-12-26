@@ -18,7 +18,7 @@ const CFG = {};
 const merge = (base, over) => { for (const [k, v] of Object.entries(over)) { if (v === undefined) continue; if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object' && !Array.isArray(base[k])) merge(base[k], v); else base[k] = v; } return base; };
 // Home Assistant add-on options, named the way they appear on the Configuration tab. Blank means "not set".
 // Screen names as they appear in settings, and the page's own ids for them.
-const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', delays: 'delays', space: 'space', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', overview: 'spover', sports: 'sports' };
+const SCREEN_KEY = { home: 'home', planes: 'planes', metars: 'cats', delays: 'delays', space: 'space', radar: 'radar', tides: 'tides', today: 'today', month: 'wx', 'water + wind': 'wx2', water_wind: 'wx2', wind: 'wx2', water: 'lake', lake: 'lake', live: 'splive', overview: 'spover', sports: 'sports' };
 function fromOptions(o) {
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined), num = (v) => (typeof v === 'number' && isFinite(v) ? v : undefined);
   const list = (v, f) => { const r = (Array.isArray(v) ? v : []).map(f).filter(Boolean); return r.length ? r : undefined; };
@@ -803,24 +803,47 @@ function isPlayoff(lg, slug, note) {
   if (['cbb', 'wcbb', 'cbase', 'csoft', 'vball'].includes(lg)) return /\bNCAA\b.*(championship|tournament)|college world series/i.test(note);
   return /post-season|play-in|playoff|mls-cup/i.test(slug);
 }
-async function scores(lg) {
+// Every game on a league's scoreboard. The league pages and the Live page share it, so a league is asked for once.
+async function allGames(lg) {
   return cached('scores:' + lg, scoreTtl[lg] || 300, async () => {
     const { path: p, q } = LEAGUES[lg], j = await getJson(`https://site.api.espn.com/apis/site/v2/sports/${p}/scoreboard${q ? '?' + q : ''}`);
-    let games = (j.events || []).map((e) => {
+    const games = (j.events || []).map((e) => {
       const c = e.competitions[0], s = c.status || e.status, side = (h) => { const t = c.competitors.find((x) => x.homeAway === h) || {}, tm = t.team || {}, rk = t.curatedRank && t.curatedRank.current;
         return { id: String(tm.id), abbr: tm.abbreviation, name: tm.shortDisplayName || tm.displayName, color: tm.color ? '#' + tm.color : null, score: t.score, rank: rk > 0 && rk < 26 ? rk : null, record: ((t.records || [])[0] || {}).summary || '', won: !!t.winner }; };
       const sit = c.situation || {};
       return { id: e.id, t: Date.parse(e.date), state: s.type.state, detail: s.type.shortDetail, away: side('away'), home: side('home'), tv: (c.broadcasts || []).flatMap((b) => b.names).slice(0, 2).join(', '), note: ((c.notes || [])[0] || {}).headline || '', playoff: isPlayoff(lg, (e.season && e.season.slug) || '', ((c.notes || [])[0] || {}).headline || ''), down: sit.shortDownDistanceText ? sit.shortDownDistanceText + (sit.possessionText ? ' at ' + sit.possessionText : '') : '', ball: sit.possession ? String(sit.possession) : null, redZone: !!sit.isRedZone };
     });
-    const mine = new Set((await follows()).filter((f) => f.league === lg).map((f) => String(f.id))), isMine = (g) => mine.has(g.home.id) || mine.has(g.away.id), now = Date.now();
-    for (const g of games) g.mine = isMine(g);
-    if (lg === 'cbb' || lg === 'wcbb') { const top = games.filter((g) => isMine(g) || g.home.rank || g.away.rank); if (top.length) games = top; }
-    games = games.filter((g) => g.state !== 'post' || now - g.t < 40 * 3600000);
-    const order = { in: 0, pre: 1, post: 2 };
-    games.sort((a, b) => order[a.state] - order[b.state] || isMine(b) - isMine(a) || (a.state === 'post' ? b.t - a.t : a.t - b.t));
-    scoreTtl[lg] = games.some((g) => g.state === 'in') ? 25 : 300;
-    return { league: lg, games };
+    const mine = new Set((await follows()).filter((f) => f.league === lg).map((f) => String(f.id)));
+    for (const g of games) g.mine = mine.has(g.home.id) || mine.has(g.away.id);
+    // with nothing on, look again when the next game is due to start
+    const next = Math.min(...games.filter((g) => g.state === 'pre').map((g) => (g.t - Date.now()) / 1000));
+    scoreTtl[lg] = games.some((g) => g.state === 'in') ? 25 : Math.max(30, Math.min(300, next));
+    return games;
   });
+}
+async function scores(lg) {
+  let games = await allGames(lg); const now = Date.now();
+  if (lg === 'cbb' || lg === 'wcbb') { const top = games.filter((g) => g.mine || g.home.rank || g.away.rank); if (top.length) games = top; }
+  const order = { in: 0, pre: 1, post: 2 };
+  games = games.filter((g) => g.state !== 'post' || now - g.t < 40 * 3600000).sort((a, b) => order[a.state] - order[b.state] || b.mine - a.mine || (a.state === 'post' ? b.t - a.t : a.t - b.t));
+  return { league: lg, games };
+}
+// Every game being played now, in every league the board knows, whether or not it has a scoreboard page. Sports come in the
+// order of LEAGUES; within a league it is followed teams, then ranked ones, then by start time, so games hold their places.
+const SPORT_NAME = { football: 'Football', basketball: 'Basketball', baseball: 'Baseball', hockey: 'Hockey', soccer: 'Soccer', volleyball: 'Volleyball' };
+const LEAGUE_TAG = { cfb: 'College', cbb: "Men's", wcbb: "Women's", cbase: 'College', csoft: 'Softball', epl: 'Premier', wsoc: "Women's", msoc: "Men's", vball: 'College' };
+async function liveNow() {
+  const keys = Object.keys(LEAGUES), got = await Promise.all(keys.map((k) => allGames(k).catch(() => null))), sports = new Map(), missing = keys.filter((k, i) => !got[i]).map((k) => LEAGUES[k].name);
+  if (missing.length === keys.length) throw new Error('ESPN is not answering');
+  const ranked = (g) => !!(g.home.rank || g.away.rank);
+  keys.forEach((k, i) => {
+    // when ESPN stops answering the last scoreboard is kept, so a game that began long ago is not taken as still on
+    const on = (got[i] || []).filter((g) => g.state === 'in' && Date.now() - g.t < 10 * 3600000).sort((a, b) => b.mine - a.mine || ranked(b) - ranked(a) || a.t - b.t || a.id - b.id); if (!on.length) return;
+    const s = LEAGUES[k].path.split('/')[0]; if (!sports.has(s)) sports.set(s, { sport: s, name: SPORT_NAME[s], games: [] });
+    sports.get(s).games.push(...on.map((g) => ({ ...g, league: LEAGUE_TAG[k] || LEAGUES[k].name })));
+  });
+  const list = [...sports.values()];
+  return { time: new Date().toISOString(), count: list.reduce((n, s) => n + s.games.length, 0), sports: list, missing };
 }
 
 // The normal high and low for a place on a date, from the nearest climate station that has them (NOAA's 30-year normals).
@@ -1500,7 +1523,7 @@ function demo(name) {
 // ---------- web server ----------
 const SPACE = require('./space.js')({ dataDir: DATA, getJson, home: () => CFG.home, hourly, sites: () => launchSites() });
 const launchSites = () => (Array.isArray(CFG.launchSites) ? CFG.launchSites : ['cape', 'starbase']);
-const FEEDS = { delays, radarloop: loopSource, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
+const FEEDS = { delays, radarloop: loopSource, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, live: liveNow, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
@@ -1592,7 +1615,7 @@ function screensOn() {
   if ((CFG.tideStations || []).length) on.push('tides');
   if (wlOn() || DEMO) on.push('today', 'wx', 'wx2');
   if ((CFG.lake && CFG.lake.gauge) || wlOn() || DEMO) on.push('lake'); // Water: the lake, the station's water balance, or both
-  if (hasTeams()) on.push('spover');
+  if (hasTeams()) on.push('splive', 'spover');
   if (CFG.sportsFeed || process.env.SPORTS_FEED_FILE) on.push('sports');
   const ss = CFG.screenSeconds || {};
   return on.filter((id) => id === 'home' || ss[id] !== 0);
@@ -1612,7 +1635,7 @@ const maskCal = (c) => (/^https?:|^webcal:/.test(c) ? { saved: crypto.createHash
 async function settingsNow() {
   const cur = (CFG.currentStations || []).map(String), known = cur.length ? await allCurrentStations().catch(() => []) : [];
   const W = CFG.weatherlink || {};
-  return { theme: themeCfg(), themes: Object.entries(THEMES), startChannel: startChannel(), channels: Object.entries(CHANNELS), currentStations: cur.map((id) => ({ id, name: shortCurrent((known.find((x) => x.id === id) || { name: id }).name) })), home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', spover: 'Sports overview', sports: CFG.sportsShortName || 'Sports' }),
+  return { theme: themeCfg(), themes: Object.entries(THEMES), startChannel: startChannel(), channels: Object.entries(CHANNELS), currentStations: cur.map((id) => ({ id, name: shortCurrent((known.find((x) => x.id === id) || { name: id }).name) })), home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', splive: 'Sports live now', spover: 'Sports overview', sports: CFG.sportsShortName || 'Sports' }),
     weatherlink: { stationId: W.stationId || '', hasKey: !!W.apiKey, hasSecret: !!W.apiSecret }, climateStation: CFG.climateStation || '',
     adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0 }, launchSites: launchSites(), launchSiteNames: Object.entries(SPACE.SITES).map(([k, v]) => [k, v[0]]), watch: { ...watchCfg(), rareTypes: listTypes(watchCfg(), 'rare'), jetsTypes: listTypes(watchCfg(), 'jets') }, builtIn: { rare: [...RARE], jets: [...JETS] }, typeNames: Object.fromEntries([...new Set([...watchCfg().list, ...RARE, ...JETS, ...listTypes(watchCfg(), 'rare'), ...listTypes(watchCfg(), 'jets')])].map((x) => [x, typeName(x)]).filter((x) => x[1])),
     tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t.trim().split(/\s+/)[0], name: t.trim().split(/\s+/).slice(1).join(' ') || undefined } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge, nearName: CFG.lake.nearName || '', nearGauge: CFG.lake.nearGauge || '' } : null,

@@ -5,7 +5,7 @@ const S = {};            // latest data per feed
 let CFG = null;
 // The chance of rain has its own column, so the wording that repeats it is dropped to keep the text short.
 const shortSky = (t) => (t || '').replace(/\b(Slight Chance|Chance|Likely|Isolated|Scattered)\b ?/g, '').replace(/Thunderstorms/g, 'T-storms').replace(/ And /g, ' and ').replace(/ then /g, ', then ').replace(/\s+/g, ' ').trim();
-const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['spover', 'Overview'], ['sports', 'Sports']];
+const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['splive', 'Live'], ['spover', 'Overview'], ['sports', 'Sports']];
 let SCREENS = ALL_SCREENS, SCREENS_MAIN = ALL_SCREENS; // SCREENS is the channel on now; see channels.js
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
@@ -958,7 +958,7 @@ function navRoom() {
   const m = document.createElement('div'); m.className = 'pages'; m.style.cssText = 'position:absolute;visibility:hidden;right:0;top:0'; $('nav').appendChild(m); let w = 0;
   for (const g of new Set(SCREENS.map(groupOf))) { m.innerHTML = navPages(g, -1); w = Math.max(w, m.offsetWidth); } m.remove(); return w;
 }
-function go(n) { current = (n + SCREENS.length) % SCREENS.length; flipTotal = remaining = screenMs(SCREENS[current][0]); bumped = false; glassMode = ''; show(); drawGlass(); }
+function go(n) { current = (n + SCREENS.length) % SCREENS.length; flipTotal = remaining = screenMs(SCREENS[current][0]); bumped = false; glassMode = ''; if (SCREENS[current][0] === 'splive') liveArrive(); show(); drawGlass(); }
 // The hourglass bar in the bottom right: full when a screen arrives, empty when it is about to leave.
 // During a plane alert the bar counts down the alert itself, in its own colour; afterwards it goes back to the screen's time.
 let glassMode = '';
