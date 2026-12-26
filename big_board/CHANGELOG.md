@@ -1,12 +1,17 @@
 # Changelog
 
-## Next
+## 0.4.10
 
 - The Sports overview is now two pages. Your top team's sports have the overview to themselves, named after the team (such as **FSU overview**), and every other team you follow is on a new **Watch list** page. Both are on the Sports channel and take a turn on Main, and each can be unticked under Pages on the settings page. Pick the top team at the start of Teams on the settings page; it is the same team the score ticker follows. If all your teams are of one kind, they share one page as before
 - The extra clocks in the top bar are the same size as the main clock's seconds and AM/PM, and go by three letters (LON for London; type a three-letter name in settings to choose your own), which leaves more room for the page names. College basketball and soccer are shortened to **M Basketball** and **W Basketball** in the page list and on the overview
 - A Live page shows every game being played right now, grouped by sport, in all 16 leagues the board knows and not only the ones with a scoreboard page. Cards shrink as more games are on, and teams you follow are outlined. It comes first on the Sports channel and takes a turn on Main, only while games are on. Untick **Sports live now** under Pages on the settings page to keep it off Main
 - A full page for each sport your main team has in season: the whole schedule with results and ranked opponents (their rank when you played, and their rank now), season stats with their national rank, the leaders in each stat, and the conference table. It is on the Sports channel and takes a turn on Main, and it comes and goes with the season. Untick **sports in season** under Pages on the settings page to keep it off Main. Season stats and leaders are for football and basketball; other sports show the schedule and the table
 - Each card on the Sports overview shows the team's record in its conference beside the overall one once conference games begin, such as "9-3 · 6-2 ACC". Professional teams show the record in their division, such as "9-6 · 3-2 NFC South". ESPN has none for soccer or college baseball, so those cards stay as they were
+- Water and Home: the lake's "Inches vs average" now says how far the lake is above or below its own average for the last year, 6 months and 30 days. Each period's average is marked, with the 12-month one running all the way across. Before, every number was measured from the 12-month average
+- The METARs page shows what percentage of all the airports is in each flight category, under each count
+- On the Delays page, airports that could be next are marked as watch items: a dashed ring around their light on the map, and the same ring in a dashed **Could be next** box that says how likely it is. Delays already happening keep their solid lights
+- Everything under **In your sky** on the Space page has a live countdown: days, hours and minutes, then hours, minutes and seconds in the last 24 hours
+- The Planes page is less cluttered: only planes inside the alert ring and ones you watch for (your list, rare aircraft, favorite jets, military and emergencies) have a label on the map. The rest are arrows, and the list beside the map still names the nearest
 
 ## 0.4.9
 

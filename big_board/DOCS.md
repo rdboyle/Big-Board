@@ -72,6 +72,7 @@ Pick your launch sites on the settings page. Launches from them lead the Space p
 - **Alert ring:** a plane entering this many miles takes over the screen.
 - **Plane alert seconds:** how long that screen stays up. Default 20; `0` turns the takeover off (planes still show on the maps).
 - **Planes to call out**, **Favorite jets**, **What counts as rare** and **How far the Planes page shows** are on the settings page. Search by name (Warthog, 747) to add an aircraft type; a tail number or the start of a callsign works too.
+- **Labels on the Planes page:** planes inside the alert ring, and any military, emergency, rare, favorite-jet or own-list plane, have a label on the map. The others are arrows only, circled if they are a heavy jet or helicopter you call out.
 - **Routes:** airline flights show their origin and destination, looked up by callsign at adsbdb.com (free, no key). That list is sometimes out of date, so a route is hidden unless the plane is roughly on the way between the two airports. Private planes show none.
 
 ### Tides

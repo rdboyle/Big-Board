@@ -53,6 +53,7 @@ img.fill{object-fit:cover;filter:var(--mapf)}
 aside{flex:1;min-width:0;display:flex;flex-direction:column;gap:20px}
 aside .card{padding:24px;display:flex;flex-direction:column;gap:10px}
 aside .card.grow{flex:1}
+body{--watch:#ffc44d}body.t-almanac,body.t-sectional,body.t-eink{--watch:#8a5a00} /* airports that could be next on the Delays page */
 body{--near:#6fdc9c}body.t-almanac,body.t-sectional,body.t-eink{--near:#2c7a4b} /* the second lake on the Water page */
 .pin{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px var(--bg)}
 .tag{position:absolute;white-space:nowrap;font:600 24px/1.1 var(--data);text-shadow:0 0 5px #000,0 0 5px #000;color:#fff}
@@ -237,3 +238,4 @@ body.ticker-on #gear{display:none}
 @keyframes snow{0%{transform:translate(0,0)}25%{transform:translate(var(--a),280px)}50%{transform:translate(var(--b),560px)}75%{transform:translate(var(--c),840px)}100%{transform:translate(0,1120px)}}
 @media (prefers-reduced-motion:reduce){#snow{display:none}#lights .lit{animation:none}}
 body.t-christmas #glass i{background:repeating-linear-gradient(115deg,#e23b3b 0 14px,#fff6ea 14px 28px)}
+body.t-eink .lkv { font-size: 13.5px; } /* its wide figures would touch on the Home lake tile */
