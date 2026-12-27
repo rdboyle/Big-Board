@@ -137,6 +137,10 @@ body.ticker-on #glass{bottom:69px;height:4px}
 #chanbar button{flex:0 1 170px;height:48px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:12px;background:var(--tile);color:var(--ink);font:600 21px/1 var(--data);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #chanbar svg{width:24px;height:24px;flex:none}
 #chanbar [aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+#chanbar #holdbtn{margin-left:14px;flex-basis:140px}
+#chanbar [data-held=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+@media (max-width:560px){#chanbar{gap:7px}#chanbar #holdbtn{flex:0 0 48px;margin-left:4px}#holdbtn span{display:none}}
+@media (max-width:400px){#chanbar button{gap:5px;padding:0 6px;font-size:19px}#chanbar [data-c] svg{width:20px;height:20px}}
 #m-wradar{background:#232227}
 #m-wradar .full{position:absolute;inset:0;width:1480px;height:880px}
 #m-wradar #loop img{opacity:0}

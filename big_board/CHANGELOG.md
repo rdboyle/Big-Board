@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Tablets and phones have a Pause button beside Main, Weather and Sports. It holds the page that is up, like Select or Play/Pause on a remote, and turns into Resume while the board is paused
+
 ## 0.4.11
 
 - Fixed: with several screens open, each could ask the plane network at the same moment. adsb.fi allows one request a second, so it refused, and the backup's 500 requests a day were soon gone. All screens now share one read

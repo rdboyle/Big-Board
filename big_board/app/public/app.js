@@ -1072,6 +1072,8 @@ function festive({ lights: wantLights, snow: wantSnow }) {
 }
 // A theme saved in settings is for every screen, so it isn't also remembered here; T then only tries one until the page reloads.
 function setTheme(t) { if (!THEMES.includes(t)) t = 'dark'; document.body.className = t === 'dark' ? '' : 't-' + t; if (!CFG.theme.name) try { localStorage.setItem('theme', t); } catch (e) { /* private window */ } festive(t === 'christmas' ? CFG.theme : {}); }
+// Hold the page that is up, or carry on. The remote's select and play-pause do this, and so does the touch bar's button.
+function togglePause() { paused = !paused; show(); drawGlass(); }
 addEventListener('resize', fit);
 addEventListener('keydown', (e) => {
   if (!CFG || !CFG.setup.done) return;
@@ -1083,7 +1085,7 @@ addEventListener('keydown', (e) => {
   } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { alertUntil = 0; go(current + (e.key === 'ArrowRight' ? 1 : -1)); }
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') menuOpen();
   else if (back) { if (chan) setChannel(0); }
-  else if (ok && !e.repeat) { paused = !paused; show(); drawGlass(); }
+  else if (ok && !e.repeat) togglePause();
   else if (e.key === 't') { const cur = document.body.className.replace('t-', '') || 'dark'; setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]); }
 });
 
