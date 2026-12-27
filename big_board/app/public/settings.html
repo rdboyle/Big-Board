@@ -10,13 +10,17 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 Barlow,system-ui,sans-serif;padding-bottom:110px}
 .wrap{max-width:1060px;margin:0 auto;padding:0 18px;display:grid;grid-template-columns:190px minmax(0,1fr);gap:36px}
-header{max-width:1060px;margin:0 auto;padding:26px 18px 18px;display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+html{scroll-padding-top:86px}
+header{position:sticky;top:0;z-index:6;margin-bottom:18px;background:#101821;border-bottom:1px solid var(--line);padding:calc(11px + env(safe-area-inset-top)) 18px 11px}
+header>div{max-width:1024px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.back{flex:none;font-weight:500;text-decoration:none;border:1px solid var(--line);border-radius:8px;background:#202b39;padding:9px 16px;white-space:nowrap}
+.back:hover{background:#2a3849}
 h1{font:600 34px/1 'Barlow Condensed',sans-serif;margin:0}
 a{color:var(--acc)}
-nav{position:sticky;top:18px;align-self:start;display:flex;flex-direction:column;gap:2px}
+nav{position:sticky;top:86px;align-self:start;display:flex;flex-direction:column;gap:2px}
 nav a{color:var(--mut);text-decoration:none;padding:8px 12px;border-radius:8px}
 nav a:hover{color:var(--ink);background:var(--tile)}
-section{padding-bottom:34px;scroll-margin-top:14px}
+section{padding-bottom:34px}
 h2{font:600 26px/1.1 'Barlow Condensed',sans-serif;margin:0 0 4px}
 h3{font-size:17px;font-weight:600;margin:24px 0 8px}
 p{margin:0 0 12px;color:var(--mut)}
@@ -59,7 +63,7 @@ input[type=checkbox].c{width:22px;height:22px;accent-color:var(--acc)}
 .save .m{min-width:0}.save .m.bad{color:var(--bad)}.save .m.good{color:var(--good)}
 #l2s.bad{color:var(--bad)}
 details{margin-top:14px}summary{cursor:pointer;color:var(--mut);padding:6px 0}
-@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr);gap:0}nav{display:flex;flex-direction:row;overflow-x:auto;position:static;margin:0 -18px 18px;padding:0 18px 4px}nav a{white-space:nowrap;background:var(--tile);margin-right:4px}.two{grid-template-columns:1fr}}
+@media(max-width:760px){h1{font-size:26px}.wrap{grid-template-columns:minmax(0,1fr);gap:0}nav{display:flex;flex-direction:row;overflow-x:auto;position:static;margin:0 -18px 18px;padding:0 18px 4px}nav a{white-space:nowrap;background:var(--tile);margin-right:4px}.two{grid-template-columns:1fr}}
 .own main>*:not(#theme),.wrap:not(.own) #theme{display:none}
 nav a[aria-current=page]{color:var(--ink);background:var(--tile)}
 .themes{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -72,7 +76,7 @@ input.nm{padding:4px 10px;min-height:38px;max-width:340px}
 </style>
 </head>
 <body>
-<header><h1>Big Board settings</h1><a href="./">Open the board</a></header>
+<header><div><h1>Big Board settings</h1><a class="back" href="./">Back to the board</a></div></header>
 <div class="wrap" id="app"><p>Loading…</p></div>
 <div class="save" id="bar" hidden><div><span class="m" id="msg" role="status">No changes yet</span><button class="go" id="save" disabled>Save</button></div></div>
 <datalist id="zones"></datalist>
