@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.14
+
+- Home shows today's sunrise and sunset with a countdown to the next one, nautical and astronomical dawn and dusk, and the length of the day, also as a percentage of the longest day of the year, and how much longer or shorter tomorrow is. A strip of sky marks the time of day from night to night, and a chart shows the day length through the whole year, with its longest and shortest day and today. It shares the top right tile with the moon and tide, and the planes map beside it is narrower to make room
+- Sunrise and sunset times are now right to the minute; they could be two minutes off
+- On Home's planes map, labels no longer end up under the captions
+- The second lake on the Water page has its own scale on the right, so its real level can be read off the chart. The numbers on each side are in the color of their line, on the year's and the week's chart
+- With a second lake, the Water page also charts how many feet apart the two have been over the year, beside a narrower water balance, and the panel on the right says how much higher or lower the second one is now
+- The rain scale on the year's lake chart counts by 4 inches when 2 would run together
+
 ## 0.4.13
 
 - Fixed: a second lake could be missing from the Water page with nothing to say why. When the national water site has no readings for its gauge, they now come from the gauge archive, and the settings page and the log say how the second lake is doing. A lake typed in the search box but not picked from the list is no longer saved without its gauge

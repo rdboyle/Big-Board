@@ -14,14 +14,14 @@ It is built to be read from across a room, and it needs nothing on the TV except
 
 ## What it shows
 
-- **Home:** current conditions with how today compares with every year on record, the 7-day forecast, planes overhead, moon and tide (or sunrise and sunset), weather somewhere else you care about, your team's next games, and a lake gauge or local radar.
+- **Home:** current conditions with how today compares with every year on record, the 7-day forecast, planes overhead, sunrise, sunset and day length with nautical and astronomical dawn and dusk, moon and tide, weather somewhere else you care about, your team's next games, and a lake gauge or local radar.
 - **Planes:** a live map of aircraft around you with altitude, speed and climb or descent. A plane entering your alert ring takes over the screen for 20 seconds with an optional chime.
 - **METARs:** flight category (VFR, MVFR, IFR, LIFR) at about 2,400 US airports, plus your airport's full report decoded.
 - **Delays:** FAA delays and ground stops at the big airports, with the reason and whether it is getting better or worse.
 - **Space:** a countdown to the next launch from your chosen sites, what follows it, and when the space station passes over your home.
 - **Radar:** the national mosaic, with automatic fallback between three sources.
 - **Tides:** NOAA stations you choose on a map that frames itself, with live gauges against predictions (the difference is wind and pressure).
-- **Lake:** a lake or river gauge against your rain, with where the level sits over 30 days, 6 months and a year. A second lake close by can be drawn over it, and fills in if the first gauge stops reporting.
+- **Lake:** a lake or river gauge against your rain, with where the level sits over 30 days, 6 months and a year. A second lake close by can be drawn over it on its own scale, with how far apart the two are, and fills in if the first gauge stops reporting.
 - **Today, Month, Wind, Water:** your own Davis station through WeatherLink: today against yesterday, 30 days of highs and lows against normal, dew point, wind by hour and by day, wind rose, rain against evaporation and hardest rain. With a lake gauge, Water also shows a year of lake level with rain, and the lake against the water balance.
 - **Sports:** every event from a school's athletics calendar in date order, home games marked, the sports you follow highlighted, live scores during games.
 
