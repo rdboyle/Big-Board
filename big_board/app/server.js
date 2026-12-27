@@ -148,7 +148,16 @@ async function wlStationId() {
 // First choice: WeatherLink's archive (needs a Pro or Pro+ plan). If the archive is refused, the
 // board builds the history itself from the live readings it already polls, so it fills in from today.
 const WXH = path.join(DATA, 'weather-days.json');
-function loadWx() { try { return JSON.parse(fs.readFileSync(WXH, 'utf8')); } catch (e) { return {}; } }
+// Davis works out the rain rate from the time between two tips of the bucket, 0.01 inch each. A knock, or frost sliding
+// off, can tip it twice within half a second and read as 80 inches an hour, so a rate above this is not counted.
+const RATE_MAX = 30; // inches an hour, the most the gauge is rated for
+const rainRate = (v) => (num(v) != null && v <= RATE_MAX ? v : null);
+function loadWx() {
+  let h; try { h = JSON.parse(fs.readFileSync(WXH, 'utf8')); } catch (e) { return {}; }
+  // a rate like that saved by an earlier version is cleared, and the day is read again if it is one of the last 30
+  for (const d of Object.values(h)) if (d && d.rate > RATE_MAX) { d.rate = null; delete d.done; }
+  return h;
+}
 function saveWx(h) { try { fs.mkdirSync(path.dirname(WXH), { recursive: true }); fs.writeFileSync(WXH, JSON.stringify(h)); } catch (e) { /* optional */ } }
 const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
@@ -179,7 +188,7 @@ function dayFromArchive(recs) {
     if (num(r.solar_rad_avg) != null) d.solarWh += r.solar_rad_avg * (num(r.arch_int) ?? 900) / 3600; // W/m2 over the interval
     up('humHi', num(r.hum_hi) ?? num(r.hum_last)); down('humLo', num(r.hum_lo) ?? num(r.hum_last));
     if (num(r.wind_speed_avg) != null) { d.windSum += r.wind_speed_avg; d.windN++; }
-    up('rate', num(r.rain_rate_hi_in));
+    up('rate', rainRate(r.rain_rate_hi_in));
     up('dewHi', num(r.dew_point_hi) ?? num(r.dew_point_last)); down('dewLo', num(r.dew_point_lo) ?? num(r.dew_point_last));
     const dir = num(r.wind_dir_of_prevail) ?? num(r.wind_dir_of_avg), spd = num(r.wind_speed_avg);
     if (dir != null && spd > 0) d.dirs[Math.round(dir / 22.5) % 16] += spd;
@@ -211,7 +220,7 @@ function logLive(v) { // builds today's record from live readings; only used whe
   up('tHi', v.temp); down('tLo', v.temp); if (v.rainToday != null) d.rain = v.rainToday;
   up('gust', v.gustMph); up('windAvg', v.windAvg ?? v.windMph);
   if (v.pressureIn != null) { d.barSum += v.pressureIn; d.barN++; d.bar = +(d.barSum / d.barN).toFixed(3); up('barHi', v.pressureIn); down('barLo', v.pressureIn); }
-  up('solarPeak', v.solar); up('rate', v.rainRate); up('dewHi', v.dew); down('dewLo', v.dew);
+  up('solarPeak', v.solar); up('rate', rainRate(v.rainRate)); up('dewHi', v.dew); down('dewLo', v.dew);
   if (v.etDay != null) d.et = v.etDay;
   if (v.windDir != null && v.windMph > 0) d.dirs[Math.round(v.windDir / 22.5) % 16] += v.windMph;
   if (v.solar != null && lastLive) d.solarWh += v.solar * Math.min(900, (now - lastLive) / 1000) / 3600;
