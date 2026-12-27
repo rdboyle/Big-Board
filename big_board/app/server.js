@@ -516,6 +516,13 @@ function keepYear(days) {
   h._year = CFG.lake.gauge; delete h._backfill; delete h._backfillNote;
   saveHist(h); cache.delete('lake'); // the next look at the lake has the new ranges
 }
+// How far apart two lakes usually sit: the middle of a year of daily differences. Kept with the history, so it is there right after a restart.
+function keepUsual(key, days, near) {
+  const other = new Map(near.map((x) => [x.date, x.avg])), gaps = days.filter((x) => other.has(x.date)).map((x) => x.avg - other.get(x.date)).sort((a, b) => a - b), n = gaps.length;
+  if (n < 30) return; // too few days to call usual
+  const h = loadHist(); h._usual = { key, off: +((gaps[(n - 1) >> 1] + gaps[n >> 1]) / 2).toFixed(4) };
+  saveHist(h); cache.delete('lake');
+}
 function lakeRanges(h) {
   const days = Object.keys(h).filter((k) => k[0] !== '_').sort();
   const since = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
@@ -950,7 +957,7 @@ async function allGames(lg) {
       const c = e.competitions[0], s = c.status || e.status, side = (h) => { const t = c.competitors.find((x) => x.homeAway === h) || {}, tm = t.team || {}, rk = t.curatedRank && t.curatedRank.current;
         return { id: String(tm.id), abbr: tm.abbreviation, name: tm.shortDisplayName || tm.displayName, color: tm.color ? '#' + tm.color : null, score: t.score, rank: rk > 0 && rk < 26 ? rk : null, record: ((t.records || [])[0] || {}).summary || '', won: !!t.winner }; };
       const sit = c.situation || {};
-      return { id: e.id, t: Date.parse(e.date), state: s.type.state, detail: s.type.shortDetail, away: side('away'), home: side('home'), tv: (c.broadcasts || []).flatMap((b) => b.names).slice(0, 2).join(', '), note: ((c.notes || [])[0] || {}).headline || '', playoff: isPlayoff(lg, (e.season && e.season.slug) || '', ((c.notes || [])[0] || {}).headline || ''), down: sit.shortDownDistanceText ? sit.shortDownDistanceText + (sit.possessionText ? ' at ' + sit.possessionText : '') : '', ball: sit.possession ? String(sit.possession) : null, redZone: !!sit.isRedZone };
+      return { id: e.id, t: Date.parse(e.date), tba: c.timeValid === false || /^STATUS_(POSTPONED|CANCELED)$/.test(s.type.name || ''), state: s.type.state, detail: s.type.shortDetail, away: side('away'), home: side('home'), tv: (c.broadcasts || []).flatMap((b) => b.names).slice(0, 2).join(', '), note: ((c.notes || [])[0] || {}).headline || '', playoff: isPlayoff(lg, (e.season && e.season.slug) || '', ((c.notes || [])[0] || {}).headline || ''), down: sit.shortDownDistanceText ? sit.shortDownDistanceText + (sit.possessionText ? ' at ' + sit.possessionText : '') : '', ball: sit.possession ? String(sit.possession) : null, redZone: !!sit.isRedZone };
     });
     const mine = new Set((await follows()).filter((f) => f.league === lg).map((f) => String(f.id)));
     for (const g of games) g.mine = mine.has(g.home.id) || mine.has(g.away.id);
@@ -969,20 +976,22 @@ async function scores(lg) {
 }
 // Every game being played now, in every league the board knows, whether or not it has a scoreboard page. Sports come in the
 // order of LEAGUES; within a league it is followed teams, then ranked ones, then by start time, so games hold their places.
+// Games due to start within the hour come along in soon, grouped the same way, for the page to show when it has room.
 const SPORT_NAME = { football: 'Football', basketball: 'Basketball', baseball: 'Baseball', hockey: 'Hockey', soccer: 'Soccer', volleyball: 'Volleyball' };
 const LEAGUE_TAG = { cfb: 'College', cbb: "Men's", wcbb: "Women's", cbase: 'College', csoft: 'Softball', epl: 'Premier', wsoc: "Women's", msoc: "Men's", vball: 'College' };
 async function liveNow() {
-  const keys = Object.keys(LEAGUES), got = await Promise.all(keys.map((k) => allGames(k).catch(() => null))), sports = new Map(), missing = keys.filter((k, i) => !got[i]).map((k) => LEAGUES[k].name);
+  const keys = Object.keys(LEAGUES), got = await Promise.all(keys.map((k) => allGames(k).catch(() => null))), missing = keys.filter((k, i) => !got[i]).map((k) => LEAGUES[k].name), now = Date.now();
   if (missing.length === keys.length) throw new Error('ESPN is not answering');
   const ranked = (g) => !!(g.home.rank || g.away.rank);
-  keys.forEach((k, i) => {
-    // when ESPN stops answering the last scoreboard is kept, so a game that began long ago is not taken as still on
-    const on = (got[i] || []).filter((g) => g.state === 'in' && Date.now() - g.t < 10 * 3600000).sort((a, b) => b.mine - a.mine || ranked(b) - ranked(a) || a.t - b.t || a.id - b.id); if (!on.length) return;
+  const bySport = (want) => { const sports = new Map(); keys.forEach((k, i) => {
+    const on = (got[i] || []).filter(want).sort((a, b) => b.mine - a.mine || ranked(b) - ranked(a) || a.t - b.t || a.id - b.id); if (!on.length) return;
     const s = LEAGUES[k].path.split('/')[0]; if (!sports.has(s)) sports.set(s, { sport: s, name: SPORT_NAME[s], games: [] });
     sports.get(s).games.push(...on.map((g) => ({ ...g, league: LEAGUE_TAG[k] || LEAGUES[k].name })));
-  });
-  const list = [...sports.values()];
-  return { time: new Date().toISOString(), count: list.reduce((n, s) => n + s.games.length, 0), sports: list, missing };
+  }); return [...sports.values()]; }, count = (list) => list.reduce((n, s) => n + s.games.length, 0);
+  // when ESPN stops answering the last scoreboard is kept, so a game that began long ago is not taken as still on
+  const list = bySport((g) => g.state === 'in' && now - g.t < 10 * 3600000);
+  const soon = bySport((g) => g.state === 'pre' && !g.tba && g.t - now <= 3600000 && now - g.t < 1800000); // a late start stays for half an hour
+  return { time: new Date().toISOString(), count: count(list), sports: list, soon, soonCount: count(soon), missing };
 }
 
 // The normal high and low for a place on a date, from the nearest climate station that has them (NOAA's 30-year normals).
@@ -1040,16 +1049,19 @@ async function route(cs, lat, lon) {
   return { ...r, onRoute: d(r.from, here) + d(here, r.to) <= d(r.from, r.to) * 1.2 + 75 };
 }
 
-async function lakeDays(gauge) {
-    const end = new Date(), start = new Date(end.getTime() - 366 * 86400000), iso = (d) => d.toISOString().slice(0, 16) + 'Z';
-    const r = await fetch(`https://mesonet.agron.iastate.edu/cgi-bin/request/hads.py?stations=${encodeURIComponent(gauge)}&sts=${iso(start)}&ets=${iso(end)}&what=txt&delim=comma`, { headers: UA, signal: AbortSignal.timeout(60000) });
+// The gauge archive's readings for the last so many days, oldest first
+async function hads(gauge, back, ms = 60000) {
+    const end = new Date(), start = new Date(end.getTime() - back * 86400000), iso = (d) => d.toISOString().slice(0, 16) + 'Z';
+    const r = await fetch(`https://mesonet.agron.iastate.edu/cgi-bin/request/hads.py?stations=${encodeURIComponent(gauge)}&sts=${iso(start)}&ets=${iso(end)}&what=txt&delim=comma`, { headers: UA, signal: AbortSignal.timeout(ms) });
     if (!r.ok) throw new Error(`${r.status} from the gauge archive`);
     const lines = (await r.text()).trim().split('\n'), head = lines.shift().split(','), ti = head.indexOf('utc_valid'), vi = head.findIndex((h) => /^H[GP]/.test(h));
     if (ti < 0 || vi < 0) return [];
+    return lines.map((ln) => { const f = ln.split(','), t = f[ti].replace(' ', 'T') + 'Z'; return { t, ms: Date.parse(t), ft: parseFloat(f[vi]) }; }).filter((x) => isFinite(x.ft) && x.ft > -900);
+}
+async function lakeDays(gauge) {
     const by = new Map();
-    for (const ln of lines) {
-      const f = ln.split(','), v = parseFloat(f[vi]); if (!isFinite(v)) continue;
-      const day = new Date(f[ti].replace(' ', 'T') + 'Z').toLocaleDateString('en-CA'), x = by.get(day) || { lo: v, hi: v, sum: 0, n: 0 };
+    for (const { ms, ft: v } of await hads(gauge, 366)) {
+      const day = new Date(ms).toLocaleDateString('en-CA'), x = by.get(day) || { lo: v, hi: v, sum: 0, n: 0 };
       x.lo = Math.min(x.lo, v); x.hi = Math.max(x.hi, v); x.sum += v; x.n++; by.set(day, x);
     }
     return [...by.entries()].sort().map(([date, x]) => ({ date, lo: +x.lo.toFixed(3), hi: +x.hi.toFixed(3), avg: +(x.sum / x.n).toFixed(3) }));
@@ -1059,12 +1071,22 @@ function lakeYear() {
   if (!CFG.lake || !CFG.lake.gauge) return { configured: false, days: [] };
   return yearRun = yearRun || loadYear().finally(() => { yearRun = null; });
 }
+let nearYearMissing = false; // asked for again sooner when only the second lake's year failed
 function loadYear() {
-  return cached('lakeyear', 6 * 3600, async () => {
-    const id = CFG.lake.gauge, days = await lakeDays(id);
+  return cached('lakeyear', nearYearMissing ? 900 : 6 * 3600, async () => {
+    const id = CFG.lake.gauge; let days = null;
+    for (let i = 0; !days; i++) { // the archive turns away quick repeats, and the page asks for the year only now and then
+      try { days = await lakeDays(id); } catch (e) { if (i === 2) throw e; await new Promise((r) => setTimeout(r, 5000)); }
+    }
     if (days.length && CFG.lake && CFG.lake.gauge === id) keepYear(days);
     let near = null;
-    if (days.length && CFG.lake.nearGauge) { try { near = (await lakeDays(CFG.lake.nearGauge)).map((x) => ({ date: x.date, avg: x.avg })); } catch (e) { /* the lake itself still shows */ } }
+    // tried again after a pause, because this answer is kept for hours and the archive turns away quick repeats
+    for (let i = 0; i < 3 && !near && days.length && CFG.lake && CFG.lake.nearGauge; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 5000));
+      try { near = (await lakeDays(CFG.lake.nearGauge)).map((x) => ({ date: x.date, avg: x.avg })); } catch (e) { if (i === 2) console.log('Second lake, year of readings: ' + e.message); }
+    }
+    if (near && CFG.lake && CFG.lake.gauge === id && CFG.lake.nearGauge) keepUsual(id + '/' + CFG.lake.nearGauge, days, near);
+    nearYearMissing = !!(CFG.lake && CFG.lake.nearGauge) && !near;
     // Rain for the same days: your own station when its archive covers the year, otherwise the climate station (the airport)
     const from = days.length ? days[0].date : null, rain = {};
     let rainSource = null;
@@ -1086,28 +1108,36 @@ function loadYear() {
   });
 }
 // The same readings for a second lake nearby, if one is set, and how far to shift them to line up with the main lake. The two
-// sit at different heights, so they are matched where both last reported (a 6-hour average, as the board draws them). If the main
-// gauge stops, the second line carries on from where it stopped. The match is kept with the history, because the national water
+// sit at different heights: usual is the gap they keep over a year, so the lines part when the lakes do. off is the gap where both
+// last reported (a 6-hour average, as the board draws them): if the main gauge stops, the second line carries on from there. That match is kept with the history, because the national water
 // site drops readings after 30 days.
 async function nearLake(main, hist) {
   const id = CFG.lake.nearGauge; if (!id) return null;
   const key = CFG.lake.gauge + '/' + id, W = 6 * 3600000, was = hist._near && hist._near.key === key ? hist._near : null;
-  const g = await getJson(`https://api.water.noaa.gov/nwps/v1/gauges/${id}/stageflow`);
-  const obs = ((g.observed && g.observed.data) || []).filter((x) => x.primary > -900).map((x) => ({ t: x.validTime, ms: Date.parse(x.validTime), ft: x.primary }));
+  // The national water site lists some gauges without any readings, though the gauge archive has them
+  let obs = [], why = null;
+  try { const g = await getJson(`https://api.water.noaa.gov/nwps/v1/gauges/${id}/stageflow`); obs = ((g.observed && g.observed.data) || []).filter((x) => x.primary > -900).map((x) => ({ t: x.validTime, ms: Date.parse(x.validTime), ft: x.primary })); } catch (e) { why = e; }
+  for (let i = 0; i < 3 && !obs.length; i++) { // the archive turns away quick repeats, so wait a little between tries
+    if (i) await new Promise((r) => setTimeout(r, 3000));
+    try { obs = await hads(id, 30, 15000); why = null; break; } catch (e) { why = e; }
+  }
+  if (why) throw why;
   const avg = (list, end) => { const q = list.filter((x) => x.ms > end - W && x.ms <= end); return q.length ? q.reduce((a, x) => a + x.ft, 0) / q.length : null; };
   let match = was;
   for (let i = main.length - 1; i >= 0; i -= 10) { // back from the main lake's last reading, an hour or so at a time
     const at = main[i].ms, n = avg(obs, at); if (n == null) continue;
     match = { key, off: +(avg(main, at) - n).toFixed(4), t: main[i].t, ft: main[i].ft }; break;
   }
-  if (!match || !obs.length) return null;
+  if (!obs.length) throw new Error('that gauge has no readings in the last 30 days');
+  if (!match) throw new Error('the two gauges have no readings from the same time');
   hist._near = match;
   const cut = Date.now() - 8 * 86400000;
-  return { name: CFG.lake.nearName || id, off: match.off, matched: match.t, level: obs.filter((x) => x.ms >= cut).map((x) => ({ t: x.t, ft: x.ft })) };
+  return { name: CFG.lake.nearName || id, off: match.off, usual: hist._usual && hist._usual.key === key ? hist._usual.off : null, matched: match.t, level: obs.filter((x) => x.ms >= cut).map((x) => ({ t: x.t, ft: x.ft })) };
 }
+let nearError = null; // why the second lake is missing, for the log and the settings page
 async function lake() {
   if (!CFG.lake || !CFG.lake.gauge) return { configured: false, level: [], rain: [] };
-  return cached('lake', 900, async () => {
+  return cached('lake', nearError ? 180 : 900, async () => {
     const g = await getJson(`https://api.water.noaa.gov/nwps/v1/gauges/${CFG.lake.gauge}/stageflow`);
     const obs = (g.observed && g.observed.data) || [];
     const cut = Date.now() - 8 * 86400000;
@@ -1116,7 +1146,7 @@ async function lake() {
     // a gauge that stopped more than a week ago still shows its last day of readings, or its last one if that is all there is
     let level = good.filter((x) => x.ms >= Math.min(cut, newest - 86400000)).map((x) => ({ t: x.t, ft: x.ft })), near = null;
     if (!level.length && hist._near && CFG.lake.nearGauge && hist._near.key === CFG.lake.gauge + '/' + CFG.lake.nearGauge) level = [{ t: hist._near.t, ft: hist._near.ft }];
-    try { near = await nearLake(good, hist); } catch (e) { /* the lake itself still shows */ }
+    try { near = await nearLake(good, hist); nearError = null; } catch (e) { if (nearError !== e.message) console.log('Second lake: ' + e.message); nearError = e.message; } // the lake itself still shows
     { const m = hist._near; hist = loadHist(); if (m) hist._near = m; } // read again: the year may have been added while waiting
     for (const x of obs) if (x.primary > -900) addDay(hist, x.validTime.slice(0, 10), x.primary);
     saveHist(hist);
@@ -1332,7 +1362,7 @@ let planeErrLogged = 0;
 // The list is yours: a tail number (N628TS), the start of a callsign (NASA, RCH) or an aircraft type (B52).
 const watchCfg = () => ({ emergency: true, military: true, rare: true, jets: true, heavy: true, helicopter: false, miles: 25, seconds: 20, list: [], ...(CFG.watch || {}) });
 const HEAVY = /^(A124|A225|A3[0345]\w|A38\w|B74\w|B76\w|B77\w|B78\w|BLCF|C5M?|C17|DC10|K35\w|KC\w+|MD11|E3\w\w|B52|B1|B2)$/;
-const TYPE_NAME = { A124: 'Antonov An-124', A332: 'Airbus A330', A333: 'Airbus A330', A339: 'Airbus A330neo', A359: 'Airbus A350', A35K: 'Airbus A350-1000', A388: 'Airbus A380', B744: 'Boeing 747-400', B748: 'Boeing 747-8', B752: 'Boeing 757', B753: 'Boeing 757-300', B762: 'Boeing 767', B763: 'Boeing 767-300', B764: 'Boeing 767-400', B772: 'Boeing 777-200', B77L: 'Boeing 777 freighter', B77W: 'Boeing 777-300', B788: 'Boeing 787-8', B789: 'Boeing 787-9', B78X: 'Boeing 787-10', BLCF: 'Boeing Dreamlifter', MD11: 'McDonnell Douglas MD-11', DC10: 'DC-10',
+const TYPE_NAME = { CRJ2: 'Bombardier CRJ-200', CRJ7: 'Bombardier CRJ-700', CRJ9: 'Bombardier CRJ-900', E170: 'Embraer 170', E75S: 'Embraer 175', E75L: 'Embraer 175', A124: 'Antonov An-124', A332: 'Airbus A330', A333: 'Airbus A330', A339: 'Airbus A330neo', A359: 'Airbus A350', A35K: 'Airbus A350-1000', A388: 'Airbus A380', B744: 'Boeing 747-400', B748: 'Boeing 747-8', B752: 'Boeing 757', B753: 'Boeing 757-300', B762: 'Boeing 767', B763: 'Boeing 767-300', B764: 'Boeing 767-400', B772: 'Boeing 777-200', B77L: 'Boeing 777 freighter', B77W: 'Boeing 777-300', B788: 'Boeing 787-8', B789: 'Boeing 787-9', B78X: 'Boeing 787-10', BLCF: 'Boeing Dreamlifter', MD11: 'McDonnell Douglas MD-11', DC10: 'DC-10',
   C5M: 'C-5 Galaxy', C17: 'C-17 Globemaster', C130: 'C-130 Hercules', C30J: 'C-130J Super Hercules', K35R: 'KC-135 Stratotanker', KC46: 'KC-46 Pegasus', B52: 'B-52 Stratofortress', B1: 'B-1 Lancer', B2: 'B-2 Spirit', E3TF: 'E-3 Sentry', E3CF: 'E-3 Sentry', E6: 'E-6 Mercury', P3: 'P-3 Orion', P8: 'P-8 Poseidon', U2: 'U-2', F15: 'F-15 Eagle', F16: 'F-16 Fighting Falcon', F18S: 'F/A-18 Super Hornet', F18H: 'F/A-18 Hornet', F22: 'F-22 Raptor', F35: 'F-35 Lightning II', A10: 'A-10 Thunderbolt II', T38: 'T-38 Talon', TEX2: 'T-6 Texan II', HAWK: 'T-45 Goshawk', V22: 'V-22 Osprey', H60: 'Black Hawk or Seahawk', H47: 'CH-47 Chinook', H64: 'AH-64 Apache', H53S: 'CH-53 Super Stallion', EC45: 'UH-72 Lakota or EC145', AS65: 'MH-65 Dolphin', BE20: 'King Air 200', BE30: 'King Air 300', WB57: 'NASA WB-57', GLF4: 'Gulfstream IV', GLF5: 'Gulfstream V' };
 // Few of these still fly, or only one or two were ever made. The networks' own "interesting" mark covers only a few dozen planes, so this adds to it.
 const RARE = new Set('A124 A225 A3ST A337 BLCF B74S B29 B17 B24 B25 B26 P51 P82 P47 P40 P38 P39 P63 CORS HCAT WCAT ZERO TBM SBD SPIT HURI CONI L101 DC2 DC3 DC4 DC6 DC7 C46 C97 L10 L18 L188 LANC MOSQ ME09 ME62 F86 SSAB F104 F4 T33 MG15 MG17 MG19 MG21 MG23 MG25 MG29 METR VAMP HUNT CAT U2 WB57 B52 B1 B2 E6 SGUP B720 B721 PRTS WHKN WHK2 SLCH'.split(' '));
@@ -1371,7 +1401,7 @@ function watchOf(a, W) {
   if (W.list.some((q) => { const k = String(q).toUpperCase().replace(/-/g, ''); return k && (k === reg || k === t || fl.startsWith(k)); })) return { kind: 'list', word: 'On your list' };
   if (W.military && ((a.dbFlags & 1) || (hex >= 0xadf7c8 && hex <= 0xafffff))) return { kind: 'military', word: 'Military' };
   if (W.rare && (onList(W, 'rare', t) || ((a.dbFlags & 2) && !(W.rareDrop || []).includes(t)))) return { kind: 'rare', word: 'Rare aircraft' };
-  if (W.jets && onList(W, 'jets', t)) return { kind: 'jets', word: 'Favorite jet' };
+  if (W.jets && onList(W, 'jets', t)) return { kind: 'jets', word: 'Favorites' };
   if (W.heavy && (a.category === 'A5' || HEAVY.test(t))) return { kind: 'heavy', word: 'Heavy jet' };
   if (W.helicopter && a.category === 'A7') return { kind: 'helicopter', word: 'Helicopter' };
   return null;
@@ -1820,13 +1850,22 @@ function trusted(req) {
   return (from === '127.0.0.1' || from === '::1') && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '');
 }
 const maskCal = (c) => (/^https?:|^webcal:/.test(c) ? { saved: crypto.createHash('sha256').update(c).digest('hex').slice(0, 16), label: 'Private calendar link (' + (c.match(/^\w+:\/\/([^/]+)/) || [])[1] + ')' } : { id: c, label: c });
+// What became of the second lake, in a sentence. Waits a moment for a gauge that was only just saved.
+async function nearStatus() {
+  const l = CFG.lake; if (!l || !l.gauge || (!l.nearGauge && !l.nearName)) return null;
+  if (!l.nearGauge) return { ok: false, text: 'Not on the board yet: it has a name but no gauge. Search above and pick one from the list.' };
+  const d = await Promise.race([lake().catch((e) => ({ failed: e.message })), new Promise((r) => setTimeout(r, 6000, null))]);
+  if (!d) return { ok: null, text: 'Still waiting for its first readings.' };
+  if (d.near) return { ok: true, text: 'On the board, on the Water page.' };
+  return { ok: false, text: `Not on the board: ${d.failed || nearError || 'no readings yet'}.` };
+}
 async function settingsNow() {
   const cur = (CFG.currentStations || []).map(String), known = cur.length ? await allCurrentStations().catch(() => []) : [];
   const W = CFG.weatherlink || {};
   return { theme: themeCfg(), themes: Object.entries(THEMES), startChannel: startChannel(), channels: Object.entries(CHANNELS), currentStations: cur.map((id) => ({ id, name: shortCurrent((known.find((x) => x.id === id) || { name: id }).name) })), home: CFG.home, rotateSeconds: CFG.rotateSeconds, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screenSeconds: CFG.screenSeconds || {}, screens: Object.entries({ home: 'Home', planes: 'Planes', cats: 'METARs', delays: 'Delays', space: 'Space', radar: 'Radar', tides: 'Tides', today: 'Today', wx: 'Month', wx2: 'Wind', lake: 'Water', splive: 'Sports live now', spover: CFG.sportsTeamId ? `${CFG.sportsShortName || 'Top team'} overview` : 'Sports overview', spteam: `${CFG.sportsShortName || 'Main team'} sports in season`, spwatch: 'Watch list', sports: CFG.sportsShortName || 'Sports' }),
     weatherlink: { stationId: W.stationId || '', hasKey: !!W.apiKey, hasSecret: !!W.apiSecret }, climateStation: CFG.climateStation || '',
     adsb: { url: CFG.adsb.url || '', ringMiles: CFG.adsb.ringMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, network: [].concat(CFG.adsb.networks || []).length > 0, requests: planeRequests() }, launchSites: launchSites(), launchSiteNames: Object.entries(SPACE.SITES).map(([k, v]) => [k, v[0]]), watch: { ...watchCfg(), rareTypes: listTypes(watchCfg(), 'rare'), jetsTypes: listTypes(watchCfg(), 'jets') }, builtIn: { rare: [...RARE], jets: [...JETS] }, typeNames: Object.fromEntries([...new Set([...watchCfg().list, ...RARE, ...JETS, ...listTypes(watchCfg(), 'rare'), ...listTypes(watchCfg(), 'jets')])].map((x) => [x, typeName(x)]).filter((x) => x[1])),
-    tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t.trim().split(/\s+/)[0], name: t.trim().split(/\s+/).slice(1).join(' ') || undefined } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge, nearName: CFG.lake.nearName || '', nearGauge: CFG.lake.nearGauge || '' } : null,
+    tideStations: (CFG.tideStations || []).map((t) => (typeof t === 'string' ? { id: t.trim().split(/\s+/)[0], name: t.trim().split(/\s+/).slice(1).join(' ') || undefined } : { id: t.id, name: t.name, lat: t.lat, lon: t.lon })), homeTideStation: CFG.homeTideStation || '', lake: CFG.lake && CFG.lake.gauge ? { name: CFG.lake.name, gauge: CFG.lake.gauge, nearName: CFG.lake.nearName || '', nearGauge: CFG.lake.nearGauge || '' } : null, nearStatus: await nearStatus(),
     elsewhere: CFG.elsewhere || [], worldClock: CFG.worldClock || [], calendars: (CFG.calendars || []).map(maskCal), boards: BOARDS(), leagues: Object.entries(LEAGUES).map(([k, v]) => [k, v.name]),
     sportsFeed: CFG.sportsFeed || '', sportsShortName: CFG.sportsShortName || '', sportsColor: CFG.sportsColor || '', sportsHomeCity: CFG.sportsHomeCity || '', sportsTeamName: CFG.sportsTeamName || '', sportsTeamId: CFG.sportsTeamId || '', sportsFollow: (CFG.sportsFollow || []).map((f) => f.name),
     addon: ADDON, changed: Object.keys(readMine()), setupError: SETUP.error, setupKind: SETUP.kind };
@@ -1851,6 +1890,9 @@ function cleanSettings(o) {
   if (o.watch) { const w = o.watch; out.watch = { miles: N(w.miles, 2, 100, 'Miles for special planes'), seconds: N(w.seconds, 0, 300, 'Seconds for special planes'), list: A(w.list || [], 60).map((x) => S(x, 12).toUpperCase()).filter(Boolean) }; for (const k of ['emergency', 'military', 'rare', 'jets', 'heavy', 'helicopter']) out.watch[k] = !!w[k]; for (const [k, own] of Object.entries(TYPE_LISTS)) if (Array.isArray(w[k + 'Types'])) { const r = A(w[k + 'Types'], 300).map((x) => S(x, 4).toUpperCase()); if (r.some((x) => !/^[A-Z0-9]{2,4}$/.test(x))) bad('An aircraft type is a code like B17'); out.watch[k + 'Add'] = r.filter((x) => !own.has(x)); out.watch[k + 'Drop'] = [...own].filter((x) => !r.includes(x)); } if (out.watch.list.some((x) => !/^[A-Z0-9-]{2,12}$/.test(x))) bad('A plane on your list looks like N628TS, NASA or B52'); }
   if (o.tideStations) out.tideStations = A(o.tideStations).map((t) => (/^[A-Z0-9]{5,9}$/i.test(t.id) ? { id: String(t.id), ...(t.name ? { name: S(t.name, 40) } : {}), ...(isFinite(t.lat) && isFinite(t.lon) && t.lat != null ? { lat: +t.lat, lon: +t.lon } : {}) } : bad('That is not a tide station')));
   if ('homeTideStation' in o) out.homeTideStation = S(o.homeTideStation || '', 10);
+  if (o.lake && o.lake.gauge && !o.lake.nearGauge && o.lake.nearName) { // a name alone draws nothing; clearing a saved gauge removes the lake, name and all
+    if (CFG.lake && CFG.lake.nearGauge) o.lake.nearName = ''; else bad('The second lake needs a gauge. Search for it and pick one from the list');
+  }
   if ('lake' in o) out.lake = o.lake && o.lake.gauge ? { name: S(o.lake.name || '') || S(o.lake.gauge).toUpperCase(), gauge: /^[A-Z0-9]{4,8}$/i.test(o.lake.gauge) ? o.lake.gauge.toUpperCase() : bad('A lake gauge looks like PTTP1'), nearName: S(o.lake.nearName || ''), nearGauge: !o.lake.nearGauge ? '' : /^[A-Z0-9]{4,8}$/i.test(o.lake.nearGauge) ? o.lake.nearGauge.toUpperCase() : bad('A lake gauge looks like PTTP1') } : null;
   if (o.elsewhere) out.elsewhere = A(o.elsewhere, 12).map((p) => ({ name: S(p.name) || bad('A place needs a name'), lat: N(p.lat, -90, 90, 'Latitude'), lon: N(p.lon, -180, 180, 'Longitude') }));
   if (o.worldClock) out.worldClock = A(o.worldClock, 6).map((z) => { try { new Date().toLocaleString('en-US', { timeZone: z.tz }); } catch (e) { bad(`${z.tz} is not a time zone`); } return { name: S(z.name, 30) || bad('A clock needs a name'), tz: S(z.tz, 60) }; });
@@ -1868,7 +1910,7 @@ async function applySettings(mine) {
   const before = { clim: CFG.climateStation, st: (CFG.weatherlink || {}).stationId };
   fs.writeFileSync(MINE + '.tmp', JSON.stringify(mine, null, 2), { mode: 0o600 }); fs.renameSync(MINE + '.tmp', MINE);
   await setupRun; // a try still under way would fill in the old settings
-  loadSettings(); cache.clear(); asking.clear(); lastPlanes = null; SETUP.done = false; SETUP.error = SETUP.kind = SETUP.who = null; setupTries = 0;
+  loadSettings(); nearError = null; nearYearMissing = false; cache.clear(); asking.clear(); lastPlanes = null; SETUP.done = false; SETUP.error = SETUP.kind = SETUP.who = null; setupTries = 0;
   await setupLoop();
   if (CFG.climateStation !== before.clim) { try { fs.unlinkSync(CLIM); } catch (e) { /* not built yet */ } cache.delete('climate'); }
   if (before.st && (CFG.weatherlink || {}).stationId !== before.st) { try { fs.renameSync(WXH, WXH.replace('.json', `-${before.st}.json`)); } catch (e) { /* none kept */ } }

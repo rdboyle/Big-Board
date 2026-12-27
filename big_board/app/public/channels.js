@@ -18,8 +18,8 @@ function buildChannels() {
     { id: 'weather', name: 'Weather', list: [...pick('wradar', 'whour', 'walert'), ...pick(...own), ...(CFG.hasYear ? pick('wyear') : [])], groups: G({ Now: ['wradar', 'whour', 'walert', 'today'], History: ['wx', 'wx2', 'lake', 'wyear'] }) },
     { id: 'sports', name: 'Sports', list: sportsList(pick), groups: G({ 'On now': ['splive'], 'My teams': ['spover', ...teamPages().map((s) => s[0]), 'spwatch', 'spgame', 'sports'], Scores: LG }) }].map(together);
 }
-// The Live page is in the list while games are on. It is not pulled out from under anyone looking at it: it goes once the board moves on.
-const liveShows = () => !S.live || S.live.count > 0 || (!!SCREENS[current] && SCREENS[current][0] === 'splive');
+// The Live page is in the list while games are on or about to start. It is not pulled out from under anyone looking at it: it goes once the board moves on.
+const liveShows = () => !S.live || S.live.count + S.live.soonCount > 0 || (!!SCREENS[current] && SCREENS[current][0] === 'splive');
 // a page for each sport the main team has in season; before the first answer there are none
 const TEAM_TAB = { cfb: 'Football', cbb: 'M', wcbb: 'W', cbase: 'Baseball', csoft: 'Softball', wsoc: 'W', msoc: 'M', vball: 'Volleyball' };
 let inSeason = [];
@@ -160,7 +160,8 @@ R.hourly = () => {
   g += lab(120, 'TEMP', 'var(--acc)') + `<path d="${path('dew', Yt)}" fill="none" stroke="var(--acc2)" stroke-width="3" stroke-dasharray="7 6"/><path d="${path('temp', Yt)}" fill="none" stroke="var(--acc)" stroke-width="5"/>`;
   g += lab(420, 'RAIN', 'var(--acc2)') + lab(444, 'ODDS', 'var(--acc2)') + `<path d="M${L} 590H${W}" stroke="var(--line)"/>` + H.map((h, i) => `<rect x="${X(i) - cw * 0.4}" y="${Yr(h.pop)}" width="${cw * 0.8}" height="${590 - Yr(h.pop)}" rx="3" fill="var(--acc2)" opacity="${0.35 + h.pop / 160}"/>`).join('');
   g += lab(660, 'WIND', 'var(--acc)') + `<path d="M${L} 770H${W}" stroke="var(--line)"/><path d="${path('wind', Yw)}" fill="none" stroke="var(--acc)" stroke-width="4"/>`;
-  H.forEach((h, i) => { if (i % 2 === 0) g += `<text x="${X(i)}" y="${Yt(h.temp) - 14}" text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)">${h.temp}°</text>${h.pop ? `<text x="${X(i)}" y="${Yr(h.pop) - 8}" text-anchor="middle" font-size="21" fill="var(--ink)">${h.pop}%</text>` : ''}<text x="${X(i)}" y="${Yw(h.wind) - 12}" text-anchor="middle" font-size="20" fill="var(--mut)">${h.wind} ${h.dir}</text><text x="${X(i)}" y="800" text-anchor="middle" font-size="22" ${i ? 'fill="var(--mut)"' : 'font-weight="600" fill="var(--acc)"'}>${i ? hr(h) : 'Now'}</text>`; });
+  H.forEach((h, i) => { if (h.pop) g += `<text class="pop${h.pop > 99 ? ' full' : ''}" x="${X(i)}" y="${Yr(h.pop) - 8}" text-anchor="middle" font-size="21" fill="var(--ink)">${h.pop}%</text>`; });
+  H.forEach((h, i) => { if (i % 2 === 0) g += `<text x="${X(i)}" y="${Yt(h.temp) - 14}" text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)">${h.temp}°</text><text x="${X(i)}" y="${Yw(h.wind) - 12}" text-anchor="middle" font-size="20" fill="var(--mut)">${h.wind} ${h.dir}</text><text x="${X(i)}" y="800" text-anchor="middle" font-size="22" ${i ? 'fill="var(--mut)"' : 'font-weight="600" fill="var(--acc)"'}>${i ? hr(h) : 'Now'}</text>`; });
   const end = new Date(Date.parse(H[n - 1].t) + 3600000), span = `now through ${end.toLocaleDateString('en-US', { weekday: 'long' })} ${end.toLocaleTimeString('en-US', { hour: 'numeric' })}`;
   el.innerHTML = `<div class="tile grow"><div class="row between"><div class="row" style="gap:20px;align-items:baseline"><div class="num acc" style="font-size:44px;line-height:1.1">Hourly forecast</div><div style="font-size:28px">${span}</div></div><div class="mut" style="font-size:22px">National Weather Service · dashed line is dew point · wind in mph</div></div><svg viewBox="0 0 ${W} 806" style="width:100%;flex:1;min-height:0">${g}</svg></div>`;
 };
@@ -239,15 +240,38 @@ function liveLayout(sports) {
   const fit = (pg) => { const r = pg.reduce((n, b) => n + rowsOf(b.games.length, z), 0); return Math.min(z.max, Math.floor((LIVE_H - tall(r, pg.length, 0)) / r)); };
   return { z, pages, h: Math.min(...pages.map(fit)) }; // one height for every page, so cards don't change size as they turn
 }
+// Games starting within the hour go under a line, when the live ones leave room. Live games give up some size to make it, though never
+// below four across, and the games to come are always a size smaller. What doesn't fit is only counted.
+const SOON_HEAD = 82, SOON_MAX = 3;
+function soonLayout(d) {
+  const tall = (rows, bands, h) => rows * h + (rows - bands) * LIVE_GAP + (bands - 1) * BAND_GAP, rows = (list, z) => list.reduce((n, s) => n + Math.ceil(s.games.length / z.c), 0);
+  const min = d.count ? LIVE_SIZES.findIndex((z) => tall(rows(d.sports, z), d.sports.length, z.min) <= LIVE_H) : -1, none = d.count ? liveLayout(d.sports) : { z: LIVE_SIZES[0], pages: [[]], h: 0 };
+  if (!d.soonCount || (d.count && min < 0)) return none;
+  const used = (z) => (d.count ? tall(rows(d.sports, z), d.sports.length, z.min) : 0) + SOON_HEAD, last = Math.max(min, 2);
+  let at = last, s = SOON_MAX, list = null;
+  for (let i = Math.max(min, 0); i <= (d.count ? last : 0) && !list; i++) for (let k = Math.min(i + 1, SOON_MAX); k <= SOON_MAX && !list; k++) if (used(LIVE_SIZES[i]) + tall(rows(d.soon, LIVE_SIZES[k]), d.soon.length, LIVE_SIZES[k].min) <= LIVE_H) { at = i; s = k; list = d.soon; }
+  const z = LIVE_SIZES[at], sz = LIVE_SIZES[s];
+  if (!list) { // too many to show them all: a row for each sport in turn, those with a followed team first
+    const n = new Map(), order = d.soon.slice().sort((a, b) => b.games.some((g) => g.mine) - a.games.some((g) => g.mine)); let r = 0, more = true;
+    while (more) { more = false; for (const b of order) { const k = n.get(b) || 0; if (k * sz.c >= b.games.length || used(z) + tall(r + 1, n.size + (k ? 0 : 1), sz.min) > LIVE_H) continue; n.set(b, k + 1); r++; more = true; } }
+    if (!r) return none;
+    list = d.soon.filter((b) => n.has(b)).map((b) => ({ ...b, games: b.games.slice(0, n.get(b) * sz.c) }));
+  }
+  const share = (room, r, bands, q) => Math.min(q.max, Math.floor((room - tall(r, bands, 0)) / r)), sr = rows(list, sz), lr = rows(d.sports, z);
+  const h = d.count ? share(LIVE_H - SOON_HEAD - tall(sr, list.length, sz.min), lr, d.sports.length, z) : 0;
+  return { z, pages: [d.sports.map((b) => ({ ...b, total: b.games.length }))], h, soon: { z: sz, list, shown: rows(list, { c: 1 }), h: share(LIVE_H - SOON_HEAD - (d.count ? tall(lr, d.sports.length, h) : 0), sr, list.length, sz) } };
+}
 function drawLive() {
   const el = $('s-splive'), bad = failed(S.live, 'live games'); if (bad) { el.innerHTML = `<div class="tile grow">${bad}</div>`; return; }
   const d = S.live, gone = d.missing.length ? `<span class="lab" style="text-transform:none">Not answering: ${esc(d.missing.slice(0, 3).join(', '))}${d.missing.length > 3 ? ` and ${d.missing.length - 3} more` : ''}</span>` : '';
-  if (!d.count) { livePages = 1; el.innerHTML = `<div class="tile grow" style="justify-content:center;align-items:center"><div style="font-size:36px">No games on right now</div>${gone}</div>`; return; }
-  const { z, pages, h } = liveLayout(d.sports); livePages = pages.length; const pg = livePage % livePages;
-  const team = (t, o, g) => `<div class="lv-team"><i style="background:${esc(t.color || '#667')}"></i><span class="num lv-name">${t.rank ? `<small class="acc">${t.rank}</small> ` : ''}${esc(z.side ? t.abbr || t.name : t.name)}</span>${g.ball && g.ball === t.id ? '<b class="acc">●</b>' : ''}<span class="num lv-pts ${+t.score < +o.score ? 'mut' : ''}">${esc(t.score ?? '')}</span></div>`;
-  const card = (g) => `<div class="tile lv ${g.mine ? 'mine' : ''}"><div class="lv-top"><span class="${g.redZone ? 'bad' : 'acc'}">${esc(g.detail)}</span><span class="mut">${esc(!z.side && g.down ? g.down : g.league)}</span></div><div class="lv-teams">${team(g.away, g.home, g)}${team(g.home, g.away, g)}</div></div>`;
-  el.innerHTML = `<div class="row between"><div class="lab acc">Live now · ${d.count} game${d.count === 1 ? '' : 's'}</div>${gone}<div class="lab">${livePages > 1 ? `${pg + 1} of ${livePages}` : ''}</div></div>
-    <div class="lv-bands ${z.side ? 'side' : ''}" style="gap:${BAND_GAP}px;--lv-n:${z.name}px;--lv-p:${z.pts}px;--lv-s:${z.sub}px">${pages[pg].map((b) => `<div class="lv-band"><div class="lv-sport"><span class="acc">${sportIcon(b.sport, 40)}</span><div><div class="num">${esc(b.name)}</div><div class="mut">${b.total} on</div></div></div><div class="lv-grid" style="gap:${LIVE_GAP}px;grid-template-columns:repeat(${z.c},minmax(0,1fr));grid-auto-rows:${h}px">${b.games.map(card).join('')}</div></div>`).join('')}</div>`;
+  if (!d.count && !d.soonCount) { livePages = 1; el.innerHTML = `<div class="tile grow" style="justify-content:center;align-items:center"><div style="font-size:36px">No games on right now</div>${gone}</div>`; return; }
+  const { z, pages, h, soon } = soonLayout(d); livePages = pages.length; const pg = livePage % livePages;
+  const team = (t, o, g, z) => `<div class="lv-team"><i style="background:${esc(t.color || '#667')}"></i><span class="num lv-name">${t.rank ? `<small class="acc">${t.rank}</small> ` : ''}${esc(z.side ? t.abbr || t.name : t.name)}</span>${g.ball && g.ball === t.id ? '<b class="acc">●</b>' : ''}${g.state === 'pre' ? `<span class="mut lv-rec">${esc(t.record)}</span>` : `<span class="num lv-pts ${+t.score < +o.score ? 'mut' : ''}">${esc(t.score ?? '')}</span>`}</div>`;
+  const card = (g, z) => { const pre = g.state === 'pre', head = pre ? `<span>${g.t > Date.now() ? time(g.t) : 'Starting'}</span>` : `<span class="${g.redZone ? 'bad' : 'acc'}">${esc(g.detail)}</span>`; return `<div class="tile lv ${g.mine ? 'mine' : ''}"><div class="lv-top">${head}<span class="mut">${esc(pre ? [g.league, g.tv].filter(Boolean).join(' · ') : !z.side && g.down ? g.down : g.league)}</span></div><div class="lv-teams">${team(g.away, g.home, g, z)}${team(g.home, g.away, g, z)}</div></div>`; };
+  const bands = (list, z, h, say) => `<div class="lv-bands ${z.side ? 'side' : ''}" style="gap:${BAND_GAP}px;--lv-n:${z.name}px;--lv-p:${z.pts}px;--lv-s:${z.sub}px">${list.map((b) => `<div class="lv-band"><div class="lv-sport"><span class="acc">${sportIcon(b.sport, 40)}</span><div><div class="num">${esc(b.name)}</div>${say ? `<div class="mut">${b.total} on</div>` : ''}</div></div><div class="lv-grid" style="gap:${LIVE_GAP}px;grid-template-columns:repeat(${z.c},minmax(0,1fr));grid-auto-rows:${h}px">${b.games.map((g) => card(g, z)).join('')}</div></div>`).join('')}</div>`;
+  const left = soon ? d.soonCount - soon.shown : 0;
+  el.innerHTML = `<div class="row between"><div class="lab ${d.count ? 'acc' : ''}">${d.count ? `Live now · ${d.count} game${d.count === 1 ? '' : 's'}` : 'No games on right now'}</div>${gone}<div class="lab">${livePages > 1 ? `${pg + 1} of ${livePages}` : ''}</div></div>
+    ${d.count ? bands(pages[pg], z, h, true) : ''}${soon ? `<div class="lv-soon ${d.count ? '' : 'top'}"><span class="lab">Starting in the next hour · ${d.soonCount} game${d.soonCount === 1 ? '' : 's'}</span><span class="lab">${left ? `${left} more not shown` : ''}</span></div>${bands(soon.list, soon.z, soon.h, false)}` : ''}`;
 }
 
 // ---------- a sport the main team has in season, all of it: schedule, season stats, leaders, conference table ----------

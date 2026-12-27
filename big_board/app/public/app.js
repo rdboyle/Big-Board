@@ -357,6 +357,65 @@ const lookUp = (p) => (p.alt == null ? '–' : Math.round(Math.atan2(p.alt, p.mi
 function chime() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(0.15, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 1.2); o.start(); o.stop(a.currentTime + 1.2); } catch (e) { /* sound blocked until the browser allows it */ } }
 
 // ---------- renderers ----------
+// Shrinks a line marked "fit" until all of its text shows, down to its data-min size; lines of one data-group end up the same size.
+function fitText(box) {
+  const size = (el) => parseFloat(el.style.fontSize), wide = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width > e.getBoundingClientRect().width + 0.05; }; // scrollWidth is rounded, and a fraction too wide already cuts a word
+  const over = (el) => [el, ...el.querySelectorAll('.cut')].some(wide), groups = {};
+  for (const el of box.querySelectorAll('.fit')) {
+    let px = +(el.dataset.base ||= size(el)); el.style.fontSize = px + 'px'; while (px > +el.dataset.min && over(el)) el.style.fontSize = (px -= 0.5) + 'px';
+    if (el.dataset.group) (groups[el.dataset.group] ||= []).push(el);
+  }
+  for (const g of Object.values(groups)) { const px = Math.min(...g.map(size)); for (const el of g) el.style.fontSize = px + 'px'; }
+}
+if (document.fonts) document.fonts.addEventListener('loadingdone', () => { if ($('a-delays')) fitText($('a-delays')); }); // a theme's own font can arrive after the text
+// Where the labels go on the Delays map. All of them are placed together, so in a tight cluster each label stays on its airport's
+// own side and no line crosses another line, another airport's light or a label. items: { px, py, out: how far the light reaches, w: label width }.
+function placeLabels(items, lights, W = 1480, H = 880) {
+  const h = 54, turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const cross = (a, b, c, d) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+  const near = (a, b, x, y) => { const vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / (vx * vx + vy * vy || 1))); return Math.hypot(x - a[0] - t * vx, y - a[1] - t * vy); };
+  const through = (s, b) => { const [p, q] = s, c = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]; return (q[0] > b.x0 && q[0] < b.x1 && q[1] > b.y0 && q[1] < b.y1) || c.some((k, i) => cross(p, q, k, c[(i + 1) % 4])); };
+  const spots = items.map((o) => {
+    const pack = items.filter((q) => Math.hypot(q.px - o.px, q.py - o.py) < 150), mx = o.px - pack.reduce((n, q) => n + q.px, 0) / pack.length, my = o.py - pack.reduce((n, q) => n + q.py, 0) / pack.length;
+    const L = [];
+    for (let dy = -198; dy <= 198; dy += 22) for (const more of [0, 35, 70]) for (const side of [1, -1]) {
+      const tx = o.px + side * (o.out + 12 + Math.abs(dy) * 0.45 + more), cy = o.py + dy, left = side < 0, b = { left, tx, cy, line: !!(dy || more), x0: left ? tx - o.w : tx, x1: left ? tx : tx + o.w, y0: cy - h / 2, y1: cy + h / 2 };
+      if (b.x0 < 6 || b.x1 > W - 6 || b.y0 < 6 || b.y1 > H - 6) continue;
+      b.ex = tx - side * 5; const far = Math.hypot(b.ex - o.px, dy); b.sx = o.px + (b.ex - o.px) / far * o.out; b.sy = o.py + dy / far * o.out; b.seg = b.line ? [[b.sx, b.sy], [b.ex, cy]] : null;
+      // shorter is better, and so is the side of the cluster that the airport is on
+      b.cost = (b.line ? 25 + far : 0) + (left ? 0.5 : 0) + 2.5 * Math.max(0, -side * mx) + 1.5 * Math.max(0, -Math.sign(dy) * my);
+      for (const q of items) if (q !== o) {
+        if (b.x0 < q.px + q.out + 4 && b.x1 > q.px - q.out - 4 && b.y0 < q.py + q.out + 4 && b.y1 > q.py - q.out - 4) b.cost += 2000;
+        if (b.seg && near(...b.seg, q.px, q.py) < q.out + 2) b.cost += Math.hypot(q.px - o.px, q.py - o.py) < q.out + o.out ? 150 : 600; // lights that overlap can leave no clear way out
+      }
+      for (const [x, y] of lights) if (x > b.x0 - 4 && x < b.x1 + 4 && y > b.y0 - 4 && y < b.y1 + 4) b.cost += 30;
+      L.push(b);
+    }
+    return L.sort((a, b) => a.cost - b.cost);
+  });
+  const clash = (a, b) => (a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0 ? 3000 : 0) + (a.seg && b.seg && cross(...a.seg, ...b.seg) ? 1500 : 0) + (a.seg && through(a.seg, b) ? 1000 : 0) + (b.seg && through(b.seg, a) ? 1000 : 0);
+  const n = items.length, by = (f) => items.map((o, i) => i).sort((a, b) => f(items[a]) - f(items[b]));
+  let best = null, least = Infinity;
+  // start from a few orders, then move one label, or two that clash, for as long as that helps
+  for (const order of [by((o) => -o.out), by((o) => o.py), by((o) => -o.py), by((o) => o.px)]) {
+    const at = Array(n).fill(null), cost = (i, b, skip) => { let c = b.cost; for (let j = 0; j < n; j++) if (j !== i && j !== skip && at[j]) c += clash(b, at[j]); return c; };
+    const pick = (i, skip) => { let top = null, low = Infinity; for (const b of spots[i]) { if (b.cost >= low) break; const c = cost(i, b, skip); if (c < low) { low = c; top = b; } } return [top, low]; };
+    for (const i of order) at[i] = pick(i)[0];
+    for (let round = 0, moved = true; moved && round < 6; round++) {
+      moved = false;
+      for (const i of order) { const [b, c] = pick(i); if (c < cost(i, at[i]) - 0.01) { at[i] = b; moved = true; } }
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        if (i === j || Math.hypot(items[i].px - items[j].px, items[i].py - items[j].py) > 150) continue;
+        const now = cost(i, at[i]) + cost(j, at[j], i), was = [at[i], at[j]]; let low = now - 0.01, top = null;
+        for (const b of spots[i].slice(0, 24)) { if (b.cost >= low) break; const c = cost(i, b, j); if (c >= low) continue; at[i] = b; const [k, e] = pick(j); if (c + e < low) { low = c + e; top = [b, k]; } }
+        [at[i], at[j]] = top || was; if (top) moved = true;
+      }
+    }
+    let sum = 0; for (let i = 0; i < n; i++) { sum += at[i].cost; for (let j = 0; j < i; j++) sum += clash(at[i], at[j]); }
+    if (sum < least) { least = sum; best = at; }
+  }
+  return best || [];
+}
 const R = {
   weather() {
     const d = S.weather, bad = failed(d, 'weather');
@@ -407,8 +466,8 @@ const R = {
     // special planes head the list, even when they are just off the map
     const list = [...(d.planes || []).filter((p) => p.watch && (on.includes(p) || p.miles <= (CFG.watch || {}).miles)), ...on.filter((p) => !p.watch)];
     const rows = list.slice(0, max).map((p) => `<div class="row" style="gap:12px;padding:7px ${p.watch ? '10px' : '0'};${p.watch ? `margin:0 -10px;border-radius:8px;background:${watchColor(p.watch)}26;` : ''}border-bottom:1px solid var(--line)"><div style="width:8px;height:40px;border-radius:3px;background:${altColor(p.alt)};flex:none"></div>
-      <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="num code" style="font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.flight || p.hex.toUpperCase())} <small class="mut" style="font-size:20px">${esc(p.type || '')}</small></span><span class="num code" style="font-size:28px;white-space:nowrap;color:${altColor(p.alt)}">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</span></div>
-      <div class="row between mut" style="font-size:21px;gap:10px"><span style="white-space:nowrap">${p.miles} mi ${compass(p.bearing)}</span>${p.watch ? `<span style="color:${watchColor(p.watch)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.watch.word)}${p.typeName ? ` · ${esc(p.typeName)}` : ''}</span>` : (() => { const r = routeOf(p); return r ? `<span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.from.code)} → ${esc(r.to.code)} <span class="mut">${esc(r.to.city)}</span></span>` : '<span></span>'; })()}<span style="white-space:nowrap">${p.speed == null ? '' : p.speed + ' kt'}</span></div></div></div>`).join('');
+      <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="num code" style="font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.flight || p.hex.toUpperCase())} <small class="mut pl-type">${esc([p.type, p.typeName].filter(Boolean).join(' · '))}</small></span><span class="num code" style="flex:none;font-size:28px;white-space:nowrap;color:${altColor(p.alt)}">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</span></div>
+      <div class="row between mut" style="font-size:21px;gap:10px"><span style="white-space:nowrap">${p.miles} mi ${compass(p.bearing)}</span>${p.watch ? `<span style="color:${watchColor(p.watch)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.watch.word)}</span>` : (() => { const r = routeOf(p); return r ? `<span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.from.code)} → ${esc(r.to.code)} <span class="mut">${esc(r.to.city)}</span></span>` : '<span></span>'; })()}<span style="white-space:nowrap">${p.speed == null ? '' : p.speed + ' kt'}</span></div></div></div>`).join('');
     el.innerHTML = `<div class="tile flush" style="width:${MW}px;flex:none"><img class="fill" src="img/base-area" alt="" style="filter:brightness(.62) saturate(.8)"><img class="fill" src="img/lines-area" alt="" style="filter:brightness(2.1) contrast(1.1);opacity:.9"><div class="fill" data-psvg="${MW},${MH},1,p">${planeSvg(MW, MH, true, 'p')}</div></div>
       <div class="tile grow" style="gap:2px;min-width:0;padding:22px 24px"><div class="lab acc">Overhead${d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div><div class="lab" style="padding-bottom:6px">${d.error ? 'Plane feed not answering' : `${on.length} on the map · ${inside} inside ${d.ringMiles} mi${d.age >= 60 ? ` · ${Math.round(d.age / 60)} min old` : ''}`}</div>
       ${d.error ? `<div class="err" style="font-size:20px;padding-top:12px">Tried ${esc(d.network)} and none answered: ${esc(d.error)}</div>` : rows || '<div class="mut" style="font-size:24px;padding-top:12px">Nothing in the air nearby right now</div>'}${list.length > max ? `<div class="mut" style="font-size:19px;padding-top:8px">and ${list.length - max} more</div>` : ''}${d.fellBack ? `<div class="mut push" style="font-size:18px">${esc(d.fellBack.join(', '))} did not answer, so this is from ${esc(d.network || 'your receiver')}</div>` : ''}
@@ -560,48 +619,45 @@ const R = {
     const col = (x) => (x.kind === 'closed' ? '#c9d3dd' : x.kind === 'stop' ? '#ff3b30' : x.avg >= 90 ? '#ff5a4f' : x.avg >= 45 ? '#ff9a3c' : '#ffd24a'), hm = (m) => { m = Math.round(m); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : m + ' min'; };
     const amount = (x) => (x.kind === 'closed' ? 'Closed' : x.kind === 'stop' ? 'Ground stop' : x.lo != null && x.hi != null ? `${x.lo}–${x.hi} min` : x.avg == null ? 'Delays' : hm(x.avg));
     const led = (x, y, c, r, pulse) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${pulse ? `<circle r="${r}" fill="none" stroke="${c}" stroke-width="3"><animate attributeName="r" from="${r}" to="${r * 3.2}" dur="1.4s" repeatCount="indefinite"/><animate attributeName="opacity" from=".9" to="0" dur="1.4s" repeatCount="indefinite"/></circle>` : ''}<circle r="${r * 2.4}" fill="${c}" opacity=".16"/><circle r="${r * 1.6}" fill="${c}" opacity=".22"/><circle r="${r}" fill="${c}"/><circle r="${r * 0.4}" fill="#fff" opacity=".85"/></g>`;
-    let g = ''; const taken = [], size = (x) => (x.kind === 'stop' || x.kind === 'closed' ? 13 : 8 + Math.min(12, (x.avg || 15) / 12));
+    let g = ''; const size = (x) => (x.kind === 'stop' || x.kind === 'closed' ? 13 : 8 + Math.min(12, (x.avg || 15) / 12));
     for (const [id, lat, lon] of d.hubs) if (!on.has(id)) g += led(X(lon), Y(lat), '#3ecf6e', 4);
     const shown = d.list.filter((x) => x.lon > U.w && x.lon < U.e && x.lat > U.s && x.lat < U.n).map((x) => ({ x, px: X(x.lon), py: Y(x.lat), r: size(x) }));
     // airports that could be next are watch items: a hollow dashed ring around the light, so they never look like a delay under way
     const ring = (x, y, r) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" fill="none"><circle r="${r}" stroke="#05080c" stroke-width="7" opacity=".7"/><circle r="${r}" stroke="#ffc44d" stroke-width="3.5" pathLength="16" stroke-dasharray="1.2 .8"/></g>`;
     const watched = new Set(d.next.map((n) => n.id)), watch = d.hubs.filter(([id, lat, lon]) => watched.has(id) && !on.has(id) && lon > U.w && lon < U.e && lat > U.s && lat < U.n).map(([id, lat, lon]) => ({ id, px: X(lon), py: Y(lat), r: 12 }));
     for (const o of [...shown, ...watch]) o.out = !o.x || !watched.has(o.x.id) ? o.r : o.r * 2.4 + 3; // how far out its mark reaches
-    for (const o of [...shown, ...watch]) taken.push({ x0: o.px - o.out - 4, x1: o.px + o.out + 4, y0: o.py - o.out - 4, y1: o.py + o.out + 4 });
     for (const o of shown.slice().sort((a, b) => b.r - a.r)) g += `<circle cx="${o.px}" cy="${o.py}" r="${o.r + 2.5}" fill="#05080c" opacity=".75"/>` + led(o.px, o.py, col(o.x), o.r, o.x.kind === 'stop');
     for (const o of [...shown.filter((o) => watched.has(o.x.id)), ...watch]) g += ring(o.px, o.py, o.out);
-    // each delayed airport gets its code and delay beside it, on the first side that is clear; packed ones get a line to theirs
-    const place = (o, w) => {
-      const h = 54, at = (dx, dy) => ({ x0: dx < 0 ? o.px + dx - w : o.px + dx, x1: dx < 0 ? o.px + dx : o.px + dx + w, y0: o.py + dy - h / 2, y1: o.py + dy + h / 2, dx, dy });
-      const spots = [0, -44, 44, -88, 88, -132, 132, -176, 176].flatMap((dy) => { const k = o.out + 12 + Math.abs(dy) * 0.45; return [at(k, dy), at(-k, dy)]; });
-      const ok = (b) => b.x0 > 6 && b.x1 < 1474 && b.y0 > 6 && b.y1 < 874 && !taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0), b = spots.find(ok) || spots[0]; taken.push(b);
-      const left = b.dx < 0; return { dy: b.dy, left, tx: left ? b.x1 : b.x0, cy: (b.y0 + b.y1) / 2 };
-    };
-    for (const o of shown) {
-      const a = amount(o.x), b = place(o, Math.max(a.length * 12.5, 52)), { left, tx, cy } = b;
-      if (b.dy) g += `<path d="M${o.px} ${o.py}L${left ? tx + 5 : tx - 5} ${cy}" stroke="${col(o.x)}" stroke-width="1.5" opacity=".7"/>`;
+    // each delayed airport gets its code and delay beside it; packed ones get a line to theirs
+    const spot = placeLabels([...shown.map((o) => ({ ...o, w: Math.max(amount(o.x).length * 12.5, 52) })), ...watch.map((o) => ({ ...o, w: 62 }))], d.hubs.filter(([id]) => !on.has(id) && !watched.has(id)).map(([, lat, lon]) => [X(lon), Y(lat)]));
+    const lead = (b, c, more) => (b.line ? `<path d="M${b.sx.toFixed(1)} ${b.sy.toFixed(1)}L${b.ex.toFixed(1)} ${b.cy.toFixed(1)}" stroke="${c}" stroke-width="1.5" ${more}/>` : '');
+    for (const [i, o] of shown.entries()) {
+      const a = amount(o.x), b = spot[i], { left, tx, cy } = b;
+      g += lead(b, col(o.x), 'opacity=".8"');
       g += `<g text-anchor="${left ? 'end' : 'start'}" stroke="#05080c" stroke-width="6" paint-order="stroke" font-weight="700"><text x="${tx}" y="${cy - 3}" font-size="27" fill="#fff">${esc(o.x.id)}${o.x.trend === 'worse' ? '<tspan fill="#ff7b70"> ▲</tspan>' : o.x.trend === 'better' ? '<tspan fill="#5fe08a"> ▼</tspan>' : ''}</text><text x="${tx}" y="${cy + 22}" font-size="24" fill="${col(o.x)}">${a}</text></g>`;
     }
-    for (const o of watch) {
-      const b = place(o, 62), { left, tx, cy } = b;
-      if (b.dy) g += `<path d="M${o.px + (left ? -o.r : o.r)} ${o.py}L${left ? tx + 5 : tx - 5} ${cy}" stroke="#ffc44d" stroke-width="1.5" stroke-dasharray="5 4" opacity=".8"/>`;
+    for (const [i, o] of watch.entries()) {
+      const b = spot[shown.length + i], { left, tx, cy } = b;
+      g += lead(b, '#ffc44d', 'stroke-dasharray="5 4" opacity=".8"');
       g += `<g text-anchor="${left ? 'end' : 'start'}" stroke="#05080c" stroke-width="6" paint-order="stroke" font-weight="700"><text x="${tx}" y="${cy - 3}" font-size="25" fill="#fff">${esc(o.id)}</text><text x="${tx}" y="${cy + 19}" font-size="21" fill="#ffc44d">Watch</text></g>`;
     }
     $('dl-pins').innerHTML = `<svg viewBox="0 0 1480 880" style="position:absolute;left:0;top:0;width:1480px;height:880px" role="img" aria-label="Airport delays across the United States">${g}</svg>`;
+    const clock = (t) => time(t).replace(':00', ''); // 11 AM, 11:30 AM
     const T = { worse: ['Worse', '#ff7b70', '▲'], better: ['Better', '#5fe08a', '▼'], steady: ['Steady', 'var(--mut)', '●'] };
-    const max = Math.max(1, Math.min(d.list.length, d.next.length ? 5 : 7)), line = (x) => { const t = T[x.trend], end = x.until && Date.parse(x.until) - Date.now() < 36 * 3600000 ? time(x.until) : null;
-      return `<div style="border-left:6px solid ${col(x)};padding:1px 0 1px 13px"><div class="row between" style="gap:10px;white-space:nowrap"><span class="num code" style="min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:31px;line-height:34px">${esc(x.id)} <small class="mut" style="font-size:19px">${esc(x.name.length > 15 ? x.name.split(' ')[0] : x.name)}</small></span><span class="num code" style="flex:none;font-size:${x.kind === 'stop' ? 25 : 31}px;line-height:34px;color:${col(x)}">${x.kind === 'program' && x.avg != null ? '<small class="mut" style="font-size:18px">avg</small> ' : ''}${amount(x)}</span></div>
-        <div style="font-size:20px;line-height:25px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((x.why || x.way || '').replace(/thunderstorms/i, (m) => (m[0] === 'T' ? 'Storms' : 'storms')).replace(/^disabled aircraft.*/i, 'Stuck plane'))}${x.max ? ` <span class="mut">· longest ${hm(x.max)}</span>` : x.way ? ` <span class="mut">· ${x.way.toLowerCase()}</span>` : ''}</div>
-        <div style="font-size:19px;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t ? `<span style="color:${t[1]}">${t[2]} ${t[0]}${x.change ? `, ${x.change.min > 0 ? '+' : '−'}${hm(Math.abs(x.change.min))}` : ''}</span>` : ''}${end ? `<span class="mut">${t ? ' · until' : 'Until'} ${end}</span>` : ''}</div></div>`; };
-    // two lines for each watch item when they fit under the delays, one when they don't
+    const max = Math.max(1, Math.min(d.list.length, d.next.length ? 5 : 7)), line = (x) => { const t = T[x.trend], end = x.until && Date.parse(x.until) - Date.now() < 36 * 3600000 ? clock(x.until) : null;
+      return `<div style="border-left:6px solid ${col(x)};padding:1px 0 1px 13px"><div class="row between fit" data-min="22" data-group="now" style="gap:10px;font-size:31px;white-space:nowrap"><span class="num code cut" style="font-size:1em;line-height:34px">${esc(x.id)} <small class="mut" style="font-size:.61em">${esc(x.name.length > 15 ? x.name.split(' ')[0] : x.name)}</small></span><span class="num code keep" style="font-size:${x.kind === 'stop' ? 0.8 : 1}em;line-height:34px;color:${col(x)}">${x.kind === 'program' && x.avg != null ? '<small class="mut" style="font-size:.58em">avg</small> ' : ''}${amount(x)}</span></div>
+        <div class="fit" data-min="14" style="display:flex;font-size:20px;line-height:25px;white-space:nowrap"><span class="cut">${esc((x.why || x.way || '').replace(/thunderstorms/i, (m) => (m[0] === 'T' ? 'Storms' : 'storms')).replace(/^disabled aircraft.*/i, 'Stuck plane'))}</span>${x.max ? `<span class="mut keep">&nbsp;· max ${hm(x.max)}</span>` : x.why && x.way ? `<span class="mut keep">&nbsp;· ${x.way.toLowerCase()}</span>` : ''}</div>
+        <div class="fit" data-min="15" style="font-size:19px;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t ? `<span style="color:${t[1]}">${t[2]} ${t[0]}${x.change ? `, ${x.change.min > 0 ? '+' : '−'}${hm(Math.abs(x.change.min))}` : ''}</span>` : ''}${end ? `<span class="mut">${t ? ' · until' : 'Until'} ${end}</span>` : ''}</div></div>`; };
+    // two lines for each potential delay when they fit under the delays, one when they don't
     const nw = d.next.slice(0, 4), roomy = 74 + (max * 98) + (d.list.length > max ? 38 : 0) + 74 + nw.length * 62 <= 818, cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
     const mark = '<svg width="24" height="24" viewBox="-12 -12 24 24" style="flex:none" aria-hidden="true"><circle r="9.5" fill="none" stroke="var(--watch)" stroke-width="3" pathLength="16" stroke-dasharray="1.2 .8"/></svg>';
-    const nx = nw.map((n) => { const at = n.when && n.at ? `${n.when} ${time(n.at)}` : '', cut = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
-      return `<div class="row" style="gap:11px;white-space:nowrap">${mark}<div class="grow">${roomy
-        ? `<div class="row between" style="gap:10px"><span class="num code" style="${cut};font-size:27px;line-height:29px">${esc(n.id)} <small class="mut" style="font-size:19px">${esc(n.name === n.id ? '' : n.name)}</small></span><span style="flex:none;font-size:20px;font-weight:600;color:var(--watch)">${esc(cap(n.odds))}</span></div><div style="${cut};font-size:20px;line-height:25px">${esc(cap(n.what))}${at ? ` <span class="mut">· ${at}</span>` : ''}</div>`
-        : `<div class="row between" style="gap:10px;font-size:20px;line-height:26px"><span style="${cut}"><b>${esc(n.id)}</b> <span class="mut">${esc(cap(n.what.replace(/^ground stop$/i, 'stop')))}</span></span><span style="flex:none;color:var(--watch)">${at || esc(cap(n.odds))}</span></div>`}</div></div>`; }).join('');
+    const nx = nw.map((n) => { const at = n.when && n.at ? `${n.when} ${clock(n.at)}` : '', cut = 'min-width:0;overflow:hidden;text-overflow:ellipsis';
+      return `<div class="row" style="gap:11px;white-space:nowrap">${roomy ? mark : ''}<div class="grow" style="min-width:0">${roomy
+        ? `<div class="row between" style="gap:10px"><span class="num code" style="${cut};font-size:27px;line-height:29px">${esc(n.id)} <small class="mut" style="font-size:19px">${esc(n.name === n.id ? '' : n.name)}</small></span><span style="flex:none;font-size:20px;font-weight:600;color:var(--watch)">${esc(cap(n.odds))}</span></div><div class="fit" data-min="15" style="${cut};font-size:20px;line-height:25px">${esc(cap(n.what))}${at ? ` <span class="mut">· ${at}</span>` : ''}</div>`
+        : `<div class="row between fit" data-min="15" data-group="next" style="gap:10px;font-size:20px;line-height:26px"><span class="cut"><b>${esc(n.id)}</b> <span class="mut">${esc(cap(n.what.replace(/^ground stop$/i, 'stop')))}</span></span><span class="keep" style="color:var(--watch)">${at || esc(cap(n.odds))}</span></div>`}</div></div>`; }).join('');
     $('a-delays').innerHTML = `<div class="card grow" style="gap:13px;min-height:0;overflow:hidden"><div class="lab acc">Right now</div>${d.list.length ? d.list.slice(0, max).map(line).join('') : '<div style="font-size:30px;font-weight:600">No delays at the big airports</div><div class="mut" style="font-size:21px">Every light is green</div>'}${d.list.length > max ? `<div class="mut" style="font-size:19px">and ${d.list.length - max} more</div>` : ''}</div>
-      ${nx ? `<div class="card" style="gap:${roomy ? 8 : 5}px;border:2px dashed var(--watch)"><div class="row between" style="gap:6px;white-space:nowrap"><span class="lab" style="letter-spacing:.03em">Could be next</span><span class="lab" style="letter-spacing:.03em;color:var(--watch)">Watch</span></div>${nx}</div>` : ''}<div class="mut" style="font-size:17px;padding:0 6px">${d.ice.length ? `De-icing: ${d.ice.slice(0, 7).map(esc).join(', ')} · ` : ''}FAA · ${time(d.time)}</div>`;
+      ${nx ? `<div class="card" style="gap:${roomy ? 8 : 5}px;border:2px dashed var(--watch)"><div class="row between fit" data-min="14" style="gap:6px;font-size:21px;white-space:nowrap"><span class="lab cut" style="font-size:1em;letter-spacing:.03em">Potential Delays</span><span class="row keep" style="gap:7px">${roomy ? '' : mark}<span class="lab" style="font-size:1em;letter-spacing:.03em;color:var(--watch)">Watch</span></span></div>${nx}</div>` : ''}<div class="mut" style="font-size:17px;padding:0 6px">${d.ice.length ? `De-icing: ${d.ice.slice(0, 7).map(esc).join(', ')} · ` : ''}FAA · ${time(d.time)}</div>`;
+    fitText($('a-delays'));
   },
   metars() {
     if (!(CFG.elsewhereCount > 0) && !CFG.screens.includes('sports')) R.airportTile();
@@ -649,12 +705,26 @@ const R = {
     const inch = (ft) => (ft - base) * 12, sign = (v, dp = 1) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(dp);
     const chg = (last.ft - first.ft) * 12, rainTot = d.rain.filter((r) => r.date >= new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA')).reduce((a, b) => a + b.inches, 0), baseName = rg.avg != null ? '12-month average' : 'a week ago';
     const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t0 = d0.getTime() - 6 * 86400000, W7 = L.filter((p) => Date.parse(p.t) >= t0);
-    // A second lake nearby, shifted to line up with this one where both last reported. When this gauge goes quiet (6 hours
-    // without a reading) the page says so, and the second lake shows what has happened since.
-    const N = d.near ? smooth(d.near.level).map((p) => ({ t: p.t, ft: p.ft + d.near.off })) : [], N7 = N.filter((p) => Date.parse(p.t) >= t0), nLast = N[N.length - 1];
+    // A second lake nearby, shifted by the gap the two usually keep. When this gauge goes quiet (6 hours without a reading) the page
+    // says so, and the second lake carries on from where this one stopped, to show what has happened since.
     const quiet = Date.now() - Date.parse(last.t) > 6 * 3600000, days = (Date.now() - Date.parse(last.t)) / 86400000;
+    const nOff = d.near ? (quiet ? d.near.off : d.near.usual ?? d.near.off) : 0;
+    const N = d.near ? smooth(d.near.level).map((p) => ({ t: p.t, ft: p.ft + nOff })) : [], N7 = N.filter((p) => Date.parse(p.t) >= t0), nLast = N[N.length - 1];
     const when = days < 6 ? `${dayName(last.t)} ${time(last.t)}` : new Date(last.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     const nSince = quiet && nLast && Date.parse(nLast.t) > Date.parse(last.t) ? (nLast.ft - last.ft) * 12 : null, nName = d.near ? esc(d.near.name) : '';
+    // A hole in this lake's readings, sketched from the second lake's: its rise and fall over the hole, stretched to meet the readings
+    // on both sides. Only when the second lake read all the way through and moved the same way by a comparable amount.
+    const est = [];
+    for (let i = 1; i < L.length; i++) {
+      const A = L[i - 1], B = L[i], a = Date.parse(A.t), b = Date.parse(B.t); if (b - a < 3 * 3600000) continue;
+      const m = N.filter((p) => Date.parse(p.t) >= a - 3600000 && Date.parse(p.t) <= b + 3600000), ts = [a, ...m.map((p) => Date.parse(p.t)), b];
+      if (m.length < 3 || ts.some((t, j) => j && t - ts[j - 1] > 4 * 3600000)) continue;
+      const rise = B.ft - A.ft, other = m[m.length - 1].ft - m[0].ft, k = rise / other, still = Math.abs(rise) < 0.03 && Math.abs(other) < 0.03;
+      if (!still && !(k > 0.25 && k < 4)) continue;
+      const fill = m.filter((p) => Date.parse(p.t) > a && Date.parse(p.t) < b).map((p) => ({ t: p.t, ft: still ? A.ft + rise * (Date.parse(p.t) - a) / (b - a) : A.ft + (p.ft - m[0].ft) * k }));
+      est.push([{ t: A.t, ft: A.ft }, ...fill, { t: B.t, ft: B.ft }]);
+    }
+    const LE = est.length ? L.concat(...est).sort((x, y) => Date.parse(x.t) - Date.parse(y.t)) : L; // the readings with the sketched parts put in
     const shown = W7.concat(N7).map((x) => inch(x.ft)); if (!shown.length) shown.push(inch(last.ft));
     const lo = Math.min(...shown) - 0.6, hi = Math.max(...shown) + 0.6;
     // One column per calendar day: that day's rain hangs from the top of its column, and the
@@ -665,17 +735,17 @@ const R = {
       // how far the lake moved within each day, midnight to midnight (today: midnight to now)
       const at = (ms, src) => { if (!src.length) return null; const q = src.reduce((a, b) => (Math.abs(Date.parse(b.t) - ms) < Math.abs(Date.parse(a.t) - ms) ? b : a)); return Math.abs(Date.parse(q.t) - ms) < 3 * 3600000 ? q.ft : null; };
       const moved = (i, src) => { const s = new Date(t0 + i * 86400000 + 43200000), e = new Date(s); s.setHours(0, 0, 0, 0); e.setHours(24, 0, 0, 0); const a = at(s.getTime(), src), b = e.getTime() > Date.now() ? (src.length ? src[src.length - 1].ft : null) : at(e.getTime(), src); return a == null || b == null ? null : (b - a) * 12; };
-      const mv = big ? [0, 1, 2, 3, 4, 5, 6].map((i) => moved(i, L)) : [], nv = mv.map((v, i) => (v == null ? moved(i, N) : null)); // nv: the second lake, for days this one missed
-      const maxR = Math.max(0.5, ...d.rain.map((r) => r.inches), ...mv.concat(nv).map((v) => v || 0)) * (big ? 1.25 : 1), rainH = H * 0.3, bw = colW * 0.6;
+      const mv = big ? [0, 1, 2, 3, 4, 5, 6].map((i) => moved(i, L)) : [], ev = mv.map((v, i) => (v == null && est.length ? moved(i, LE) : null)), nv = mv.map((v, i) => (v == null && ev[i] == null ? moved(i, N) : null)); // ev: worked out from the sketched part; // nv: the second lake, for days this one missed
+      const maxR = Math.max(0.5, ...d.rain.map((r) => r.inches), ...mv.concat(nv, ev).map((v) => v || 0)) * (big ? 1.25 : 1), rainH = H * 0.3, bw = colW * 0.6;
       let cols = '';
       for (let i = 0; i < 7; i++) {
         const day = new Date(t0 + i * 86400000 + 43200000), key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`, x = pad + colW * i, r = rainBy[key];
         if (big) cols += `${i % 2 ? `<rect x="${x}" y="${pad}" width="${colW}" height="${H - pad * 2}" fill="var(--ink)" opacity=".035"/>` : ''}<text x="${x + colW / 2}" y="${H - 14}" text-anchor="middle" font-size="24" fill="var(--mut)">${dayName(day)}</text>`;
         const bh = r > 0 ? Math.max(3, r / maxR * rainH) : 0, base = pad + rainH; // rain bars stand on a zero line and grow upward
         if (big) { // rain on the left, the lake's rise or fall on the right, to the same scale
-          const own = mv[i] != null, m = own ? mv[i] : nv[i], mc = own ? 'var(--acc)' : 'var(--near)', w = colW * 0.36, xr = x + colW * 0.27, xl = x + colW * 0.73, mh = m == null ? 0 : Math.max(2, Math.abs(m) / maxR * rainH), shown = m == null ? null : Math.abs(m) < 0.05 ? '0' : sign(m);
+          const own = mv[i] != null || ev[i] != null, m = mv[i] ?? ev[i] ?? nv[i], mc = own ? 'var(--acc)' : 'var(--near)', w = colW * 0.36, xr = x + colW * 0.27, xl = x + colW * 0.73, mh = m == null ? 0 : Math.max(2, Math.abs(m) / maxR * rainH), shown = m == null ? null : Math.abs(m) < 0.05 ? '0' : sign(m);
           if (r > 0) cols += `<rect x="${xr - w / 2}" y="${base - bh}" width="${w}" height="${bh}" fill="var(--acc2)"/>`;
-          if (m != null) cols += `<rect x="${xl - w / 2}" y="${m >= 0 ? base - mh : base}" width="${w}" height="${mh}" fill="${mc}"/><text x="${xl}" y="${(m >= 0 ? base - mh : base) - 9}" text-anchor="middle" font-size="22" fill="${mc}">${shown}</text>`;
+          if (m != null) cols += `<rect x="${xl - w / 2}" y="${m >= 0 ? base - mh : base}" width="${w}" height="${mh}" fill="${mc}"${ev[i] == null ? '' : ' fill-opacity=".25" stroke="var(--acc)" stroke-width="2" stroke-dasharray="5 4"'}/><text x="${xl}" y="${(m >= 0 ? base - mh : base) - 9}" text-anchor="middle" font-size="22" fill="${mc}">${ev[i] == null ? shown : '~' + shown.replace('+', '')}</text>`;
           if (r != null) cols += `<text x="${xr}" y="${base - bh - 9}" text-anchor="middle" font-size="22" fill="${r > 0 ? 'var(--acc2)' : 'var(--mut)'}">${r > 0 ? r.toFixed(r < 1 ? 2 : 1) : '0'}</text>`;
         } else if (r > 0) cols += `<rect x="${x + (colW - bw) / 2}" y="${base - bh}" width="${bw}" height="${bh}" fill="var(--acc2)"/>`;
       }
@@ -683,7 +753,7 @@ const R = {
       let grid = ''; if (big) { const a = base + lo / 12, b = base + hi / 12, stp = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((x) => (b - a) / x <= 4) || 10; for (let k = Math.ceil(a / stp); k * stp <= b; k++) { const y = Y(inch(k * stp)); grid += `<path d="M${pad} ${y}H${W - pad}" stroke="var(--line)"/><text x="${pad - 8}" y="${y + 8}" text-anchor="end" font-size="21" fill="var(--mut)">${(k * stp).toFixed(stp < 0.1 ? 2 : 1)}</text>`; } }
       const path = (src) => src.map((p, i) => (i && Date.parse(p.t) - Date.parse(src[i - 1].t) < 12 * 3600000 ? 'L' : 'M') + X(Date.parse(p.t)).toFixed(1) + ' ' + Y(inch(p.ft)).toFixed(1)).join('');
       const line = path(W7), nLine = N7.length ? `<path d="${path(N7)}" fill="none" stroke="var(--near)" stroke-width="${big ? 4 : 3}" stroke-linejoin="round"/>` : '';
-      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Rain for each of the last seven days above the lake level for the same days, both in inches">${cols}${grid}${nLine}<path d="${line}" fill="none" stroke="var(--acc)" stroke-width="${big ? 5 : 4}" stroke-linejoin="round"/></svg>`;
+      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Rain for each of the last seven days above the lake level for the same days, both in inches">${cols}${grid}${nLine}${est.map((q) => q.filter((p) => Date.parse(p.t) >= t0)).filter((q) => q.length > 1).map((q) => `<path d="${path(q)}" fill="none" stroke="var(--acc)" stroke-width="${big ? 4 : 3}" stroke-dasharray="${big ? '4 9' : '3 5'}"/>`).join('')}<path d="${line}" fill="none" stroke="var(--acc)" stroke-width="${big ? 5 : 4}" stroke-linejoin="round"/></svg>`;
     };
     // Where the lake is now (the line across) against its average for the last year, 6 months and 30 days. The 12-month average
     // runs all the way across, each period has its own average marked on its range, and the number is now against that average.
@@ -716,7 +786,7 @@ const R = {
     let year = `<div class="err">${S.lakeyear ? 'No year of readings in the gauge archive' : 'Loading the year…'}</div>`;
     if (Yr.length > 30) {
       const W = 1420, H = 380, L0 = 64, R0 = 86, T0 = 46, B0 = 40, s0 = Date.now() - 365 * 86400000, X = (dt) => L0 + (Date.parse(dt + 'T12:00') - s0) / (365 * 86400000) * (W - L0 - R0);
-      const Ny = d.near && S.lakeyear.near ? S.lakeyear.near.filter((x) => Date.parse(x.date + 'T12:00') >= s0).map((x) => ({ date: x.date, ft: x.avg + d.near.off })) : [];
+      const Ny = d.near && S.lakeyear.near ? S.lakeyear.near.filter((x) => Date.parse(x.date + 'T12:00') >= s0).map((x) => ({ date: x.date, ft: x.avg + nOff })) : [];
       const vs = Yr.flatMap((x) => [inch(x.lo), inch(x.hi)]).concat(Ny.map((x) => inch(x.ft))), lo2 = Math.min(...vs) - 1, hi2 = Math.max(...vs) + 1, Y = (v) => T0 + (hi2 - v) / (hi2 - lo2) * (H - T0 - B0);
       let g = '';
 // the left axis is the gauge's own level; the average is a dashed line wherever it falls
@@ -732,6 +802,8 @@ const R = {
       g += avgLine;
       g += `<polygon points="${Yr.map((x) => `${X(x.date).toFixed(1)},${Y(inch(x.hi)).toFixed(1)}`).join(' ')} ${Yr.slice().reverse().map((x) => `${X(x.date).toFixed(1)},${Y(inch(x.lo)).toFixed(1)}`).join(' ')}" fill="var(--acc)" opacity=".22"/>`;
       if (Ny.length) g += `<path d="${Ny.map((x, i) => (i && Date.parse(x.date) - Date.parse(Ny[i - 1].date) < 3 * 86400000 ? 'L' : 'M') + X(x.date).toFixed(1) + ' ' + Y(inch(x.ft)).toFixed(1)).join('')}" fill="none" stroke="var(--near)" stroke-width="3" stroke-linejoin="round"/>`;
+      // days it missed, up to two weeks, are bridged with dots, so a hole doesn't read as a break in the lake
+      for (let i = 1; i < Ny.length; i++) { const n = (Date.parse(Ny[i].date) - Date.parse(Ny[i - 1].date)) / 86400000; if (n >= 3 && n <= 14) g += `<path d="${[Ny[i - 1], Ny[i]].map((x, j) => (j ? 'L' : 'M') + X(x.date).toFixed(1) + ' ' + Y(inch(x.ft)).toFixed(1)).join('')}" fill="none" stroke="var(--near)" stroke-width="3" stroke-dasharray="3 7"/>`; }
       g += `<path d="${Yr.map((x, i) => (i ? 'L' : 'M') + X(x.date).toFixed(1) + ' ' + Y(inch(x.avg)).toFixed(1)).join('')}" fill="none" stroke="var(--acc)" stroke-width="3.5" stroke-linejoin="round"/>`;
       const hiD = Yr.reduce((a, b) => (b.hi > a.hi ? b : a)), loD = Yr.reduce((a, b) => (b.lo < a.lo ? b : a)), md2 = (s) => new Date(s + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 // the high and low are named along the top, clear of the rain, each with a thin line down to its day
@@ -746,13 +818,13 @@ const R = {
     const since = S.lakeyear && S.lakeyear.since ? ` · since ${new Date(S.lakeyear.since + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
     const rs = S.lakeyear && S.lakeyear.rainSource;
     $('m-lake').innerHTML = `<div style="position:absolute;inset:0;padding:22px 28px;display:grid;grid-template-rows:auto 400px auto 1fr;grid-template-columns:1fr 1fr;column-gap:36px;row-gap:6px">
-      <div class="row between" style="grid-column:span 2"><div class="lab acc">Lake level · ${esc(d.units || 'ft')} · the last year${since}${S.lakeyear && S.lakeyear.near && d.near ? ` · <span style="color:var(--near)">${nName}, lined up</span>` : ''}</div>${rs ? `<div class="lab" style="color:var(--acc2)">Rain · inches per week · from ${esc(rs === 'your station' ? rs : airportName(rs))}</div>` : ''}</div>
+      <div class="row between" style="grid-column:span 2"><div class="lab acc">Lake level · ${esc(d.units || 'ft')} · the last year${since}${S.lakeyear && S.lakeyear.near && d.near ? ` · <span style="color:var(--near)">${nName}, ${quiet || d.near.usual == null ? 'lined up' : `shifted ${Math.abs(nOff).toFixed(1)} ft`}</span>` : ''}</div>${rs ? `<div class="lab" style="color:var(--acc2)">Rain · inches per week · from ${esc(rs === 'your station' ? rs : airportName(rs))}</div>` : ''}</div>
       <div style="grid-column:span 2;min-height:0">${year}</div>
       <div class="lab" style="margin-top:14px">This week · inches · <span style="color:var(--acc2)">rain${d.rainSource && !N7.length ? ' (' + (d.rainSource === 'Your gauge' ? 'your station' : 'airport') + ')' : ''}</span> · <span class="acc">lake${N7.length ? '' : ' change'}</span>${N7.length ? ` · <span style="color:var(--near)">${nName}</span>` : ''}</div>
       <div class="row between" style="margin-top:14px"><div class="lab">Water balance · last 30 days</div><div class="lab">${R._wbHead || ''}</div></div>
       <div style="min-height:0">${chart(680, 400, 56)}</div>
       <div style="min-height:0;display:flex;flex-direction:column">${R._wb || '<div class="mut" style="font-size:22px">Shows when a weather station is set up</div>'}</div></div>`;
-    $('a-lake').innerHTML = `<div class="card"><div class="lab">${quiet ? 'Last read ' + when : 'Lake now'}</div><div class="num" style="font-size:72px">${last.ft.toFixed(2)} <small class="mut" style="font-size:32px">${esc(d.units)}</small></div><div class="acc">${rel}</div><div style="font-size:21px;white-space:nowrap">${quiet ? `${rainTot.toFixed(2)} in rain this week` : `${chg >= 0 ? 'Up' : 'Down'} ${Math.abs(chg).toFixed(1)} in this week · ${rainTot.toFixed(2)} in rain`}</div>${nLast ? `<div style="font-size:21px;line-height:1.25;color:var(--near)">${nSince == null ? `${nName} ${(nLast.ft - d.near.off).toFixed(2)} ${esc(d.units)}` : `${nName} ${sign(nSince)} in since, so about ${nLast.ft.toFixed(2)} here`}</div>` : ''}</div>
+    $('a-lake').innerHTML = `<div class="card"><div class="lab">${quiet ? 'Last read ' + when : 'Lake now'}</div><div class="num" style="font-size:72px">${last.ft.toFixed(2)} <small class="mut" style="font-size:32px">${esc(d.units)}</small></div><div class="acc">${rel}</div><div style="font-size:21px;white-space:nowrap">${quiet ? `${rainTot.toFixed(2)} in rain this week` : `${chg >= 0 ? 'Up' : 'Down'} ${Math.abs(chg).toFixed(1)} in this week · ${rainTot.toFixed(2)} in rain`}</div>${nLast ? `<div style="font-size:21px;line-height:1.25;color:var(--near)">${nSince == null ? `${nName} ${(nLast.ft - nOff).toFixed(2)} ${esc(d.units)}` : `${nName} ${sign(nSince)} in since`}</div>` : ''}</div>
       <div class="card"><div class="lab">Inches vs average</div><div style="height:${nLast ? 195 : 230}px">${gauge(288, nLast ? 195 : 230, true) || '<div class="err">Range history is still building</div>'}</div><div class="mut" style="font-size:20px">${esc(note)}</div></div>${R._hard || ''}`;
   },
   // Water balance, wind rose, dew point and rain intensity for the same 30 days.
@@ -967,7 +1039,7 @@ function show() {
   const alerting = Date.now() < alertUntil;
   setTimeout(() => flowStart(), 50); // the tides map's drifting water runs only while it is on screen
   document.querySelectorAll('.screen').forEach((el) => el.classList.remove('on'));
-  $(alerting ? 's-alert' : 's-' + SCREENS[current][0]).classList.add('on');
+  $(alerting ? 's-alert' : 's-' + SCREENS[current][0]).classList.add('on'); if ($('s-delays').classList.contains('on')) fitText($('a-delays')); // a hidden page has no widths to measure
   drawNav(alerting); touchBarMark();
 }
 // How long a screen stays: its own time if one is set, otherwise the default (twice the default for Home).
@@ -1128,7 +1200,7 @@ function gear() { if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<
   gear();
   flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); onTheSecond(tick);
   startChannels(); startTouchBar();
-  every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); onTheSecond(skyClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 21600); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
+  every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); onTheSecond(skyClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 1800); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
   R.radar(); setInterval(R.radar, 300000);
   setInterval(() => render('sports'), 30000); // keeps the next-game countdown current
   every('planes', CFG.adsb.configured ? (CFG.adsb.poll || 2) : 3600);

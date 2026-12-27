@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.13
+
+- Fixed: a second lake could be missing from the Water page with nothing to say why. When the national water site has no readings for its gauge, they now come from the gauge archive, and the settings page and the log say how the second lake is doing. A lake typed in the search box but not picked from the list is no longer saved without its gauge
+- The second lake on the Water page is shifted by the gap the two lakes usually keep over a year, so the lines part when one rises or falls more than the other
+- When a lake gauge misses some hours and then reports again, the week's chart sketches the missing part as a dotted line, worked out from the second lake's rise and fall. Those days are marked ~ and don't count in the averages
+- Fixed: the rain gauge tipping twice in an instant could show as the hardest rain, such as 82 inches an hour. Rates above 30, the most the gauge is rated for, are left out, and one already saved is cleared
+- On the Delays map, labels in a tight cluster stay on their airport's side of it, and the lines to them no longer cross each other
+- Text in the boxes beside the Delays map is no longer cut off. Lines that are too long get smaller until they fit, "longest" is now "max", and times on the hour leave out ":00"
+- The **Could be next** box on the Delays page is now called **Potential Delays**
+- The Planes list shows the full name of the aircraft after its type, in larger letters, and favorite jets are now just called **Favorites**
+- When the live games leave room, the Live page also shows games starting in the next hour, under a line, with their time, channel and records. It now comes up in the hour before the first game too, not only once one is on
+- The hourly forecast shows the chance of rain above every bar, not every other one
+
 ## 0.4.12
 
 - Tablets and phones have a Pause button beside Main, Weather and Sports. It holds the page that is up, like Select or Play/Pause on a remote, and turns into Resume while the board is paused

@@ -32,8 +32,10 @@ main{flex:1;position:relative;min-height:0}
 .c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}
 .lab{font:600 22px/26px var(--disp);letter-spacing:var(--track);text-transform:var(--case);color:var(--mut)}
 .num{font-family:var(--disp);font-weight:var(--dw);line-height:1.05}
-.num[style*="overflow:hidden"]{padding-bottom:.16em;margin-bottom:-.16em} /* room for the tails of g and y in names that are cut to fit */
+.num[style*="overflow:hidden"],.num.cut{padding-bottom:.16em;margin-bottom:-.16em} /* room for the tails of g and y in names that are cut to fit */
 .mut{color:var(--mut)}.acc{color:var(--acc)}.good{color:var(--good)}.bad{color:var(--bad)}
+/* 100% above each of several neighboring rain bars, in the themes with wider numbers */
+body.t-almanac .pop.full,body.t-splitflap .pop.full{font-size:18px}body.t-eink .pop.full{font-size:16px}
 .row{display:flex;align-items:center;gap:14px}
 .between{justify-content:space-between}
 .grow{flex:1;min-width:0}
@@ -53,6 +55,7 @@ img.fill{object-fit:cover;filter:var(--mapf)}
 aside{flex:1;min-width:0;display:flex;flex-direction:column;gap:20px}
 aside .card{padding:24px;display:flex;flex-direction:column;gap:10px}
 aside .card.grow{flex:1}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis}.keep{flex:none}
 body{--watch:#ffc44d}body.t-almanac,body.t-sectional,body.t-eink{--watch:#8a5a00} /* airports that could be next on the Delays page */
 body{--near:#6fdc9c}body.t-almanac,body.t-sectional,body.t-eink{--near:#2c7a4b} /* the second lake on the Water page */
 .pin{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px var(--bg)}
@@ -176,6 +179,9 @@ body.t-splitflap .side,body.t-sectional .side,body.t-christmas .side{--name:.8}b
 .lv-name{flex:1;min-width:0;font-size:calc(var(--lv-n) * var(--name));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-bottom:.16em;margin-bottom:-.16em}
 .lv-name small{font-size:.68em}
 .lv-pts{font-size:var(--lv-p)}
+.lv-rec{font-size:var(--lv-s)}
+.lv-soon{display:flex;justify-content:space-between;border-top:2px solid var(--mut);padding-top:12px;margin-top:4px} /* the line between games on now and those to come */
+.lv-soon .lab{color:var(--ink)}
 .side .lv{flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:10px;padding:2px 12px}
 .side .lv-pts{font-size:calc(var(--lv-p) * var(--name))}
 .side .lv-top{flex:none;width:96px;font-size:calc(var(--lv-s) * (.35 + .65 * var(--name)));flex-direction:column;align-items:flex-end;gap:2px;font-family:var(--data)}
@@ -243,3 +249,5 @@ body.ticker-on #gear{display:none}
 @media (prefers-reduced-motion:reduce){#snow{display:none}#lights .lit{animation:none}}
 body.t-christmas #glass i{background:repeating-linear-gradient(115deg,#e23b3b 0 14px,#fff6ea 14px 28px)}
 body.t-eink .lkv { font-size: 13.5px; } /* its wide figures would touch on the Home lake tile */
+/* Planes list: aircraft type and name after the callsign */
+.pl-type{font-size:25px}body.t-splitflap .pl-type,body.t-sectional .pl-type{font-size:23px}body.t-almanac .pl-type,body.t-eink .pl-type{font-size:20px} /* wider fonts */
