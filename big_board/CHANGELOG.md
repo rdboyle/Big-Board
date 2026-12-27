@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.4.12
 
 - Tablets and phones have a Pause button beside Main, Weather and Sports. It holds the page that is up, like Select or Play/Pause on a remote, and turns into Resume while the board is paused
 
