@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.15
+
+- The settings page keeps a **Back to the board** button in view however far down you scroll
+
 ## 0.4.14
 
 - Home shows today's sunrise and sunset with a countdown to the next one, nautical and astronomical dawn and dusk, and the length of the day, also as a percentage of the longest day of the year, and how much longer or shorter tomorrow is. A strip of sky marks the time of day from night to night, and a chart shows the day length through the whole year, with its longest and shortest day and today. It shares the top right tile with the moon and tide, and the planes map beside it is narrower to make room
