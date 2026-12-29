@@ -202,8 +202,10 @@ const YESTF = path.join(DATA, 'weather-yesterday.json');
 let YEST = (() => { try { return JSON.parse(fs.readFileSync(YESTF, 'utf8')); } catch (e) { return { date: '', pts: [] }; } })();
 const saveYest = () => { try { fs.mkdirSync(path.dirname(YESTF), { recursive: true }); fs.writeFileSync(YESTF, JSON.stringify(YEST)); } catch (e) { /* optional */ } };
 const yesterdayKey = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return localDay(new Date(d.getTime() - 43200000)); };
+const midway = (lo, hi) => (lo != null && hi != null ? +((lo + hi) / 2).toFixed(1) : null);
 // One day's archive records as chart points, with rain as a running total.
-function ptsFrom(recs) { let run = 0; return recs.map((r) => { run += num(r.rainfall_in) ?? 0; return { t: r.ts * 1000, temp: num(r.temp_last) ?? num(r.temp_avg), dew: num(r.dew_point_last), wind: num(r.wind_speed_avg), gust: num(r.wind_speed_hi), solar: num(r.solar_rad_avg), rain: +run.toFixed(2), bar: num(r.bar_sea_level) }; }); }
+// A record's closing dew point is sometimes blank while its high and low are there; halfway between them stands in.
+function ptsFrom(recs) { let run = 0; return recs.map((r) => { run += num(r.rainfall_in) ?? 0; return { t: r.ts * 1000, temp: num(r.temp_last) ?? num(r.temp_avg), dew: num(r.dew_point_last) ?? midway(num(r.dew_point_lo), num(r.dew_point_hi)), wind: num(r.wind_speed_avg), gust: num(r.wind_speed_hi), solar: num(r.solar_rad_avg), rain: +run.toFixed(2), bar: num(r.bar_sea_level) }; }); }
 function pushToday(p, src) {
   const key = localDay(new Date());
   if (TODAY.date !== key) { if (TODAY.date === yesterdayKey() && TODAY.pts.length) { YEST = TODAY; saveYest(); } TODAY = { date: key, pts: [], src }; }
@@ -287,6 +289,17 @@ async function weatherHistory() {
   });
 }
 
+// A station's humidity can go blank for a minute or two while everything else arrives. The last humidity and dew point
+// stand in for up to half an hour; after that they show as missing.
+const HOLD_MS = 30 * 60000, lastHum = new Map();
+function holdHumidity(id, out) {
+  const t = Date.parse(out.time); if (!isFinite(t)) return;
+  const h = lastHum.get(id) || {}; lastHum.set(id, h);
+  for (const k of ['humidity', 'dew']) {
+    if (out[k] != null) h[k] = { t, v: out[k] };
+    else if (h[k] && t - h[k].t <= HOLD_MS) out[k] = h[k].v;
+  }
+}
 // Your own Davis station, through the WeatherLink cloud (v2 API). Set weatherlink.apiKey and
 // weatherlink.apiSecret in config.json. The station is found automatically if stationId is blank.
 // Field names differ a little between Davis devices, so each value tries a few known names.
@@ -311,6 +324,7 @@ async function davis(stationId) {
       rainToday: r(pick('rainfall_day_in', 'rainfall_daily_in', 'rain_day_in'), 2), rainRate: r(pick('rain_rate_last_in', 'rain_rate_in'), 2),
       barTrend: r(pick('bar_trend'), 3), etDay: r(pick('et_day'), 3), solar: r(pick('solar_rad')), uv: r(pick('uv_index'), 1), windAvg: r(pick('wind_speed_avg_last_10_min', 'wind_speed_avg_last_2_min')),
     };
+    holdHumidity(String(id), out);
     if (!stationId) { try { logLive(out); } catch (e) { /* history is optional */ } }
     return out;
   });
