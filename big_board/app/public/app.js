@@ -1273,7 +1273,8 @@ function gear() { if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<
   gear();
   flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); onTheSecond(tick);
   startChannels(); startTouchBar();
-  every('weather', 300); every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); onTheSecond(skyClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 1800); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
+  every('weather', CFG.hasStation ? 30 : 300); // your own station has a new reading every minute
+  every('elsewhere', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); onTheSecond(skyClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 1800); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
   R.radar(); setInterval(R.radar, 300000);
   setInterval(() => render('moon'), 30000); // keeps the sunset countdown and the sun's place in the sky current
   setInterval(() => render('sports'), 30000); // keeps the next-game countdown current

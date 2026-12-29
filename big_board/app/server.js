@@ -215,6 +215,7 @@ function pushToday(p, src) {
 function logLive(v) { // builds today's record from live readings; only used when the archive is not available
   const h = loadWx(), key = localDay(new Date()), now = Date.now();
   if (h._archive === 'ok') return; // the archive is doing this job
+  if (now - lastLive < 110000) return; // a point every two minutes is plenty for the day's chart
   pushToday({ t: now, temp: v.temp, dew: v.dew, wind: v.windAvg ?? v.windMph, gust: v.gustMph, solar: v.solar, rain: v.rainToday, bar: v.pressureIn }, 'collected');
   const d = h[key] || { tHi: null, tLo: null, rain: 0, gust: null, windAvg: null, barSum: 0, barN: 0, barHi: null, barLo: null, solarPeak: null, solarWh: 0, et: null, rate: null, dewHi: null, dewLo: null, dirs: new Array(16).fill(0), src: 'collected' };
   if (!d.dirs) d.dirs = new Array(16).fill(0);
@@ -308,7 +309,7 @@ async function davis(stationId) {
   if (!W.apiKey || !W.apiSecret) return null;
   const call = wlCall;
   const id = stationId || await wlStationId();
-  return cached('wl:' + id, 120, async () => {
+  return cached('wl:' + id, 25, async () => { // WeatherLink has a new reading every minute on a Pro+ plan and allows 1,000 calls an hour
     const cur = await call('current/' + id), all = {};
     let newest = 0;
     for (const sen of cur.sensors || []) for (const rec of sen.data || []) {
@@ -357,10 +358,18 @@ function wxWords(c) {
   const s = /^TS/.test(b) ? 'thunderstorm' : n ? (/^SH/.test(b) ? n + ' showers' : /^FZ/.test(b) ? 'freezing ' + n : /^BL/.test(b) ? 'blowing ' + n : n) : null; if (!s) return null;
   const t = (w[0] === '-' ? 'light ' : w[0] === '+' ? 'heavy ' : '') + s + (/^VC/.test(w) ? ' nearby' : ''); return t[0].toUpperCase() + t.slice(1);
 }
-// Weather now and the 7 day forecast, from the National Weather Service.
+// Weather now and the 7 day forecast. If a Davis station is set up for the place, its readings replace the airport's and
+// are asked for far more often than the forecast. The sky description still comes from the airport, since a home station
+// does not report one.
 async function weather(place) {
-  const p = place || CFG.home;
-  return cached(`wx:${p.lat},${p.lon}`, 120, async () => {
+  const p = place || CFG.home, w = await forecast(p);
+  if (p !== CFG.home && !p.weatherlinkStation) return w;
+  try { const d = await davis(p.weatherlinkStation); return d ? { ...w, now: { ...d, sky: w.now && w.now.sky, airport: w.airport } } : w; }
+  catch (e) { return { ...w, now: { ...(w.now || {}), stationError: String(e.message || e) } }; }
+}
+// The National Weather Service's part of it: the airport's report and the forecast.
+async function forecast(p) {
+  return cached(`wx:${p.lat},${p.lon}`, 240, async () => {
     // The forecast and the station are fetched separately, so one failing does not blank the other.
     let fc = { properties: { periods: [] } }, forecastError = null, nearest = null, stElev = null, ptHourly = null;
     try {
@@ -433,13 +442,7 @@ async function weather(place) {
       } catch (e) { /* keep what we had */ }
       if (now && !now.error) now.mark = now.estimated ? 'forecast, no station near' : now.miles > NEAR_MILES ? `station ${now.miles} mi away` : null;
     }
-    // If a Davis station is set up for this place, its readings replace the airport's. The sky
-    // description still comes from the airport, since a home station does not report one.
-    if (p === CFG.home || p.weatherlinkStation) {
-      try { const d = await davis(p.weatherlinkStation); if (d) now = { ...d, sky: now && now.sky, airport: st }; }
-      catch (e) { now = { ...(now || {}), stationError: String(e.message || e) }; }
-    }
-    return { name: p.name, source: 'National Weather Service', now, night, days: days.slice(0, 7), forecastError };
+    return { name: p.name, source: 'National Weather Service', airport: st, now, night, days: days.slice(0, 7), forecastError };
   });
 }
 
@@ -2043,7 +2046,7 @@ http.createServer(async (req, res) => {
       if (name === 'rev') return send(200, JSON.stringify({ rev: REV }));
       if (name === 'game' && LEAGUES[url.searchParams.get('league')]) { try { return send(200, JSON.stringify(await gameDeep(url.searchParams.get('league')))); } catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); } }
       if (name.startsWith('settings')) return settingsApi(name, url, req, send);
-      if (name === 'config') return send(200, JSON.stringify({ theme: themeCfg(), startChannel: startChannel(), watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: hasTeams(), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error, kind: SETUP.kind, who: SETUP.who } }));
+      if (name === 'config') return send(200, JSON.stringify({ theme: themeCfg(), startChannel: startChannel(), watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, hasStation: !!(CFG.weatherlink && CFG.weatherlink.apiKey && CFG.weatherlink.apiSecret), rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: hasTeams(), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error, kind: SETUP.kind, who: SETUP.who } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = name === 'lake' && !CFG.lake ? null : demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
