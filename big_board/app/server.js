@@ -774,11 +774,16 @@ async function mainTeam(espn) {
   return (loc && (await teamsOf(k)).find((x) => x.loc === loc)) || null;
 }
 const h52 = (k) => k === 'cfb' || k === 'cbb';
+// An answer with some of its reads failed counts how many times in a row that has happened (partial), and is kept only 15
+// seconds, then 30 and 60, before the usual 2 minutes: a sport ESPN never answers for doesn't keep the rest asking.
+const partOf = (was, missed) => (missed ? (was.partial || 0) + 1 : 0);
+const keepFor = (was) => (was.live && (was.live === true || was.live.length) ? 20 : was.partial ? Math.min(120, 15 * 2 ** (was.partial - 1)) : 120);
 // The teams on the Sports overview: chosen on the settings page, or the main team in each of its followed sports.
 async function follows() {
   if (Array.isArray(CFG.follows)) return CFG.follows.filter((f) => f && LEAGUES[f.league] && f.id);
-  const out = [];
-  for (const f of CFG.sportsFollow || []) { const k = keyOf(f.espn || ESPN[f.name.toLowerCase()]); if (!k) continue; try { const t = await mainTeam(LEAGUES[k].path); if (t && t.name) out.push({ league: k, ...t }); } catch (e) { /* try again next time */ } }
+  const out = []; let err = null;
+  for (const f of CFG.sportsFollow || []) { const k = keyOf(f.espn || ESPN[f.name.toLowerCase()]); if (!k) continue; try { const t = await mainTeam(LEAGUES[k].path); if (t && t.name) out.push({ league: k, ...t }); } catch (e) { err = e; } }
+  if (!out.length && err) throw err; // no answer is not the same as no teams
   return out;
 }
 // The main team in every college sport it plays, as league and id ("cfb52"). These are the top team; everyone else followed is on the watch list.
@@ -817,9 +822,9 @@ async function freshScore(f, g) {
 const playedIn = (rec) => rec.split('-').reduce((a, x) => a + (+x || 0), 0);
 // One card per followed team: the game on now, the last result and what is next. top: it is the main team, so it goes on that team's own page.
 async function overview() {
-  const list = await follows(), hot = ((cache.get('overview') || {}).v || {}).live;
-  return cached('overview', hot ? 20 : 120, async () => {
-    const top = await topKeys(list.map((f) => f.league));
+  const list = await follows(), was = (cache.get('overview') || {}).v || {};
+  return cached('overview', keepFor(was), async () => {
+    let missed = 0; const top = await topKeys(list.map((f) => f.league));
     const teams = await Promise.all(list.map(async (f) => {
       const out = { top: top.has(f.league + f.id), league: f.league, leagueName: LEAGUES[f.league].name, sport: LEAGUES[f.league].path.split('/')[0], id: f.id, name: f.short || f.name, full: f.name, color: f.color };
       try {
@@ -830,10 +835,10 @@ async function overview() {
         if (gr && playedIn(gr.overall || gr.record) <= playedIn(out.record) + 1) out.group = { record: gr.record, name: gr.name };
         out.live = evs.find((x) => x.state === 'in') || null; out.last = evs.filter((x) => x.state === 'post').pop() || null; out.next = evs.find((x) => x.state === 'pre' && x.t > now - 3 * 3600000) || null;
         if (out.live) await freshScore(f, out.live);
-      } catch (e) { out.error = String(e.message || e); }
+      } catch (e) { missed++; out.error = String(e.message || e); }
       return out;
     }));
-    return { time: new Date().toISOString(), live: teams.some((t) => t.live), teams };
+    return { time: new Date().toISOString(), live: teams.some((t) => t.live), teams, partial: partOf(was, missed) };
   });
 }
 // ---------- a page for each sport the main team has in season ----------
@@ -914,13 +919,14 @@ async function ranksNow(k) {
   return poll && (poll.ranks || []).length ? new Map(poll.ranks.map((r) => [String(r.team.id), r.current])) : null;
 }
 async function season() {
-  return cached('season', ((cache.get('season') || {}).v || {}).live ? 20 : 120, async () => {
-    const list = await follows(), teams = [], fails = [];
+  const was = (cache.get('season') || {}).v || {};
+  return cached('season', keepFor(was), async () => {
+    const list = await follows(), teams = [], fails = []; let missed = 0; const miss = () => { missed++; return null; };
     for (const k of COLLEGE) {
       try {
         const m = list.some((f) => f.league === k) && (await mainTeam(LEAGUES[k].path)), f = m && list.find((x) => x.league === k && String(x.id) === String(m.id)); if (!f) continue;
         const { j, evs, now } = await seasonEvents(f); if (!inSeason(evs, now)) continue;
-        const kind = LEAGUES[k].path.split('/')[0], [stats, conf, ranks] = await Promise.all([seasonStats(f, kind).catch(() => null), confTable(f).catch(() => null), ranksNow(k).catch(() => null)]);
+        const kind = LEAGUES[k].path.split('/')[0], [stats, conf, ranks] = await Promise.all([seasonStats(f, kind).catch(miss), confTable(f).catch(miss), ranksNow(k).catch(miss)]);
         // a game to come shows the ranking now; a past one keeps its own and gets today's beside it (0: not ranked now)
         if (ranks) for (const g of evs) { const r = ranks.get(g.oppId) || null; if (g.state === 'pre') g.rank = r; else if (g.state === 'post' && (g.rank || r)) g.rankNow = r || 0; }
         const inConf = new Set((conf ? conf.rows : []).map((r) => r.id)), us = conf && conf.rows.find((r) => r.id === String(f.id)), t = { league: k, leagueName: LEAGUES[k].name, kind, id: String(f.id), name: f.name, color: f.color, record: (j.team && j.team.recordSummary) || (us && us.all) || '' };
@@ -932,10 +938,10 @@ async function season() {
           const x = stats.team[key]; return !x ? null : per ? (stats.games ? { label, v: (x.v / stats.games).toFixed(1), rank: '' } : null) : { label, v: x.d, rank: x.rank };
         }).filter(Boolean) };
         teams.push(t);
-      } catch (e) { fails.push(e); }
+      } catch (e) { fails.push(e); missed++; }
     }
     if (!teams.length && fails.length) throw fails[0];
-    return { time: new Date().toISOString(), live: teams.some((t) => t.live), teams };
+    return { time: new Date().toISOString(), live: teams.some((t) => t.live), teams, partial: partOf(was, missed) };
   });
 }
 // Everything ESPN has on a game: every team stat and every player's line. The games on now if there are any,
@@ -956,7 +962,7 @@ async function gameDeep(onlyLeague) {
       games.push({ ...x, league: t.league, kind: t.sport, all, players: { us: box(t.id), them: box(themId) } });
     } catch (e) { games.push({ error: String(e.message || e) }); }
   }
-  return { time: new Date().toISOString(), games };
+  return { time: new Date().toISOString(), games, partial: !!o.partial || games.some((g) => g.error) };
 }
 const scoreTtl = {};
 // Is this a playoff game? ESPN marks bowls and small tournaments as postseason too, so college games go by their title.
@@ -976,7 +982,7 @@ async function allGames(lg) {
       const sit = c.situation || {};
       return { id: e.id, t: Date.parse(e.date), tba: c.timeValid === false || /^STATUS_(POSTPONED|CANCELED)$/.test(s.type.name || ''), state: s.type.state, detail: s.type.shortDetail, away: side('away'), home: side('home'), tv: (c.broadcasts || []).flatMap((b) => b.names).slice(0, 2).join(', '), note: ((c.notes || [])[0] || {}).headline || '', playoff: isPlayoff(lg, (e.season && e.season.slug) || '', ((c.notes || [])[0] || {}).headline || ''), down: sit.shortDownDistanceText ? sit.shortDownDistanceText + (sit.possessionText ? ' at ' + sit.possessionText : '') : '', ball: sit.possession ? String(sit.possession) : null, redZone: !!sit.isRedZone };
     });
-    const mine = new Set((await follows()).filter((f) => f.league === lg).map((f) => String(f.id)));
+    const mine = new Set((await follows().catch(() => [])).filter((f) => f.league === lg).map((f) => String(f.id)));
     for (const g of games) g.mine = mine.has(g.home.id) || mine.has(g.away.id);
     // with nothing on, look again when the next game is due to start
     const next = Math.min(...games.filter((g) => g.state === 'pre').map((g) => (g.t - Date.now()) / 1000));
@@ -1300,9 +1306,9 @@ async function teamSchedule(espn, ttl) {
 async function games() {
   const follow = (CFG.sportsFollow || []).map((f) => ({ name: f.name, espn: f.espn || ESPN[f.name.toLowerCase()] })).filter((f) => f.espn);
   if (!CFG.sportsTeamId || !follow.length) return { configured: false, live: [], last: null };
-  const anyLive = cache.get('games') && cache.get('games').v.live && cache.get('games').v.live.length;
-  return cached('games', anyLive ? 20 : 120, async () => {
-    const live = [], done = [];
+  const was = (cache.get('games') || {}).v || {}, anyLive = (was.live || []).length;
+  return cached('games', keepFor(was), async () => {
+    const live = [], done = []; let missed = 0;
     await Promise.all(follow.map(async (f) => {
       try {
         const sch = await teamSchedule(f.espn, anyLive ? 60 : 600);
@@ -1311,14 +1317,14 @@ async function games() {
           if (st && st.state === 'in') live.push({ f, ev });
           if (st && st.state === 'post') done.push({ f, ev });
         }
-      } catch (e) { /* that sport has no ESPN schedule */ }
+      } catch (e) { missed++; /* not answering, or no ESPN schedule for that sport */ }
     }));
     const sum = async ({ f, ev }, ttl) => summarize(await cached(`gs:${ev.id}`, ttl, () => getJson(`https://site.api.espn.com/apis/site/v2/sports/${f.espn}/summary?event=${ev.id}`)), f.name, f.espn, ((await mainTeam(f.espn)) || {}).id);
     done.sort((a, b) => Date.parse(b.ev.date) - Date.parse(a.ev.date));
     const out = { live: [], last: null, time: new Date().toISOString() };
-    for (const g of live) { try { out.live.push(await sum(g, 15)); } catch (e) { /* summary not ready */ } }
-    if (done[0]) { try { out.last = await sum(done[0], 3600); } catch (e) { /* none */ } }
-    return out;
+    for (const g of live) { try { out.live.push(await sum(g, 15)); } catch (e) { missed++; /* summary not ready */ } }
+    if (done[0]) { try { out.last = await sum(done[0], 3600); } catch (e) { missed++; } }
+    out.partial = partOf(was, missed); return out;
   });
 }
 // A pretend live game for trying the ticker and stats panel when nothing is on: ?mock=live (one game) or live2 (two),
@@ -2036,6 +2042,12 @@ async function settingsApi(name, url, req, send) {
 }
 const ST = Object.fromEntries('Alabama AL,Alaska AK,Arizona AZ,Arkansas AR,California CA,Colorado CO,Connecticut CT,Delaware DE,District of Columbia DC,Florida FL,Georgia GA,Hawaii HI,Idaho ID,Illinois IL,Indiana IN,Iowa IA,Kansas KS,Kentucky KY,Louisiana LA,Maine ME,Maryland MD,Massachusetts MA,Michigan MI,Minnesota MN,Mississippi MS,Missouri MO,Montana MT,Nebraska NE,Nevada NV,New Hampshire NH,New Jersey NJ,New Mexico NM,New York NY,North Carolina NC,North Dakota ND,Ohio OH,Oklahoma OK,Oregon OR,Pennsylvania PA,Puerto Rico PR,Rhode Island RI,South Carolina SC,South Dakota SD,Tennessee TN,Texas TX,Utah UT,Vermont VT,Virginia VA,Washington WA,West Virginia WV,Wisconsin WI,Wyoming WY'.split(',').map((x) => [x.slice(0, -3), x.slice(-2)]));
 
+// One line in the log when a feed stops answering and one when it is back, not one for every try.
+const feedDown = new Set();
+function feedLog(name, err) {
+  if (err && !feedDown.has(name)) { feedDown.add(name); console.log(`${name}: not answering (${err})`); }
+  else if (!err && feedDown.delete(name)) console.log(`${name}: answering again`);
+}
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type || 'application/json', 'Cache-Control': 'no-store' }); res.end(body); };
@@ -2051,8 +2063,8 @@ http.createServer(async (req, res) => {
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = name === 'lake' && !CFG.lake ? null : demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
       if (name === 'games' && /^live2?$/.test(url.searchParams.get('mock') || '')) return send(200, JSON.stringify(await gamesMock(url.searchParams.get('mock'))));
-      try { return send(200, JSON.stringify(await FEEDS[name]())); }
-      catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); }
+      try { const v = await FEEDS[name](); feedLog(name, v && v.partial ? 'part of it' : null); return send(200, JSON.stringify(v)); }
+      catch (e) { feedLog(name, String(e.message || e)); return send(200, JSON.stringify({ error: String(e.message || e) })); }
     }
     if (url.pathname.startsWith('/img/')) {
       if (url.pathname === '/img/radar-loop') { // one frame of the close-up radar loop, by its time (UTC, on a 5-minute mark)

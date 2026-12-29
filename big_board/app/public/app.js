@@ -37,11 +37,18 @@ const gameWhenShort = (g) => { const d = new Date(g.when), soon = g.when - Date.
 const failed = (d, what) => (!d ? `<div class="err">Loading ${what}…</div>` : d.error ? `<div class="err">No ${what} right now (${esc(d.error)})</div>` : '');
 
 // ---------- loading ----------
+// A read that failed, or came back with parts missing, is tried again after 5 seconds, then 10, 20 and so on up to 5 minutes,
+// so a page doesn't sit empty until its next turn, which can be 10 minutes away.
+const again = {}, tries = {};
+function retry(name) {
+  clearTimeout(again[name]); const d = S[name]; if (!d || !(d.error || d.partial)) { tries[name] = 0; return; }
+  tries[name] = tries[name] || 0; again[name] = setTimeout(() => load(name), Math.min(300, 5 * 2 ** tries[name]) * 1000); tries[name]++;
+}
 async function load(name) {
   const mock = name === 'games' && new URLSearchParams(location.search).get('mock');
   try { S[name] = await (await fetch('api/' + name + (mock ? '?mock=' + encodeURIComponent(mock) : ''))).json(); } catch (e) { S[name] = { error: 'server not reachable' }; }
   if (name === 'planes') S.planesAt = Date.now() - (S.planes.age || 0) * 1000;
-  render(name);
+  retry(name); render(name);
 }
 function every(name, seconds) { load(name); setInterval(() => load(name), seconds * 1000); }
 
@@ -1248,7 +1255,7 @@ function setupScreen({ error, kind, who }) {
 function gear() { if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<a id="gear" href="settings.html" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg> Settings</a>'); }
 (async function start() {
   fit();
-  CFG = await (await fetch('api/config')).json();
+  while (!CFG) { try { CFG = await (await fetch('api/config')).json(); } catch (e) { await new Promise((r) => setTimeout(r, 5000)); } } // the server may be restarting
   if (CFG.adsb && CFG.adsb.alertSeconds != null) ALERT_MS = CFG.adsb.alertSeconds * 1000;
   // first run: the server is still working out location, airport and so on (or something needs setting)
   if (!CFG.setup.done) {
