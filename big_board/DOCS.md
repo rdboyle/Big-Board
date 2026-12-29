@@ -57,7 +57,7 @@ On the settings page only. Pick Navy, Sectional, Almanac, E-ink, Split-flap or C
 
 ### Your weather station (Davis WeatherLink)
 
-On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key and API secret here. This adds your station's readings to Home, and adds the Today, Month, Wind and Water screens. History back to when your station was registered is filled in gradually in the background. Your plan must allow historic data (Pro or Pro+) for the Month screen to reach past today.
+On weatherlink.com, go to Account, then **Generate v2 Key**. Paste the API key and API secret here. This adds your station's readings to Home, and adds the Today, Month, Wind and Water screens. History back to when your station was registered is filled in gradually in the background. Your plan must allow historic data (Pro or Pro+) for the Month screen to reach past today. Current readings are checked every 30 seconds; your plan decides how new they are (every minute on Pro+, 5 minutes on Pro, 15 on Basic).
 
 **Climate records station:** used for "warmer than 65% of December 22s" and record highs and lows. Blank uses your airport.
 

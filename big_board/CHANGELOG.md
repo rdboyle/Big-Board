@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.16
+
+- Your own station's current readings refresh every 30 seconds instead of every 5 minutes. How new each one is depends on your WeatherLink plan: every minute on Pro+, every 5 minutes on Pro and every 15 on Basic. The forecast and the charts refresh as before
+- A humidity or dew point that goes missing for a moment no longer shows as a dash or a break in the line. Home keeps the last one for up to 30 minutes, and the Today chart fills in from that quarter hour's high and low. Longer outages still show as missing
+
 ## 0.4.15
 
 - The settings page keeps a **Back to the board** button in view however far down you scroll
