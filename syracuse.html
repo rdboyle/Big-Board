@@ -1,0 +1,114 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orange live</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1626);--ink:light-dark(#000e54,#f3f5fb);--mut:light-dark(#4d5678,#a9b3cc);--line:light-dark(#d9dce8,#26344c);--or:#f76900;--ortext:light-dark(#b34a00,#ff9147)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:1160px;margin:auto;padding:0 16px}h2{font-size:22px;margin:32px 0 10px;line-height:1.15}
+#top{background:#000e54;color:#fff;padding:14px 0 24px}#bar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:20px;margin:0}select,button{font:inherit;min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+#score{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;text-align:center;padding:22px 0 10px}
+#score b{display:block;font-size:clamp(56px,15vw,120px);line-height:1;font-weight:800}#score .n{font-size:18px;font-weight:600}#score small,#stamp{color:#c3cae6;font-size:14px}
+#clock{background:var(--or);color:#000;font-weight:700;border-radius:6px;padding:6px 10px;max-width:120px}
+#wp{height:14px;display:flex;border-radius:7px;overflow:hidden;background:#5b6794;margin-top:8px}#wp i{background:var(--or)}#wpl{display:flex;justify-content:space-between;font-size:14px;margin-top:4px}
+#note{background:#ffd9bd;color:#401b00;padding:10px 0;font-size:15px}#note:empty{display:none}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+.cmp{display:grid;grid-template-columns:70px 1fr 70px;padding:8px 0;border-bottom:1px solid var(--line);text-align:center}.cmp b:first-child{text-align:left}.cmp b:last-child{text-align:right}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:right;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mut);font-weight:600}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--bg)}td.p{font-weight:700;color:var(--ortext)}
+.row{display:grid;grid-template-columns:62px 1fr auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.row span:first-child{color:var(--mut)}.W{color:var(--ortext);font-weight:700}
+.tabs{display:flex;gap:8px;margin-bottom:8px}.tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}p.m,footer{color:var(--mut);font-size:14px}footer{padding:28px 0 40px}
+</style></head><body>
+<div id="top"><div class="w"><div id="bar"><h1 id="title">Syracuse basketball</h1><select id="team" aria-label="Team"></select></div><div id="score"></div><div id="wpbox"></div><div id="stamp"></div></div></div>
+<div id="note" role="status"></div>
+<main class="w"><div class="two"><section><h2>Game stats</h2><div id="cmp"></div></section><section><h2>Latest plays</h2><div id="plays"></div></section></div>
+<h2>Box score</h2><div class="tabs" id="tabs"></div><div class="scroll" id="box"></div>
+<h2>Season averages</h2><p class="m" id="sn"></p><div class="scroll" id="season"></div>
+<div class="two"><section><h2>Results</h2><div id="res"></div></section><section><h2>Coming up</h2><div id="up"></div></section></div>
+<footer>Data: ESPN's public feed, which can run behind the broadcast. Refreshes every 15 seconds during a game and every 5 minutes otherwise. Season averages count finished games only.</footer></main>
+<script>
+const SNAP=null;
+const API='https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball';
+const now=new Date(),SEASON=now.getFullYear()+(now.getMonth()>=6?1:0),boxCache={};
+const get=async u=>{const r=await fetch(API+u);if(!r.ok)throw Error('ESPN answered '+r.status);return r.json()};
+const num=v=>+(v||0)||0,sc=s=>s==null?null:num(typeof s==='object'?s.displayValue:s);
+const logo=t=>t.id;
+async function loadSchedule(id){
+  const j=await get(`/teams/${id}/schedule?season=${SEASON}`);
+  return{record:j.team.recordSummary||'',standing:j.team.standingSummary||'',games:(j.events||[]).map(e=>{
+    const c=e.competitions[0],a=c.competitors.find(x=>x.team.id==id),b=c.competitors.find(x=>x.team.id!=id),r=b.curatedRank&&b.curatedRank.current;
+    return{id:e.id,date:e.date,state:c.status.type.state,done:!!c.status.type.completed,us:sc(a.score),them:sc(b.score),opp:b.team.shortDisplayName||b.team.displayName,rank:r&&r<26?r:0,site:c.neutralSite?'vs':a.homeAway==='home'?'vs':'at'}})}
+}
+function box(j){
+  const o={};
+  for(const t of(j.boxscore&&j.boxscore.players)||[]){
+    const s=t.statistics[0]||{athletes:[]},L=s.labels||s.names||[];
+    o[t.team.id]=s.athletes.filter(q=>q.stats&&q.stats.length&&!q.didNotPlay).map(q=>{const d=Object.fromEntries(L.map((k,i)=>[k,q.stats[i]]));return{id:q.athlete.id,name:q.athlete.shortName||q.athlete.displayName,start:!!q.starter,d}});
+  }
+  return o;
+}
+async function loadGame(gid){
+  const j=await get(`/summary?event=${gid}`),c=j.header.competitions[0],st=c.status.type;
+  const teams=['away','home'].map(h=>{const t=c.competitors.find(x=>x.homeAway===h),bs=((j.boxscore&&j.boxscore.teams)||[]).find(x=>x.team.id==t.team.id);
+    return{id:t.team.id,name:t.team.shortDisplayName||t.team.location||t.team.displayName,abbr:t.team.abbreviation,score:t.score==null?null:num(t.score),record:((t.record||[])[0]||{}).displayValue||'',halves:(t.linescores||[]).map(x=>x.displayValue),stats:Object.fromEntries(((bs&&bs.statistics)||[]).map(x=>[x.name,x.displayValue]))}});
+  const w=(j.winprobability||[]).slice(-1)[0];
+  return{id:gid,date:c.date,state:st.state,detail:st.shortDetail||st.detail,teams,home:w?w.homeWinPercentage:null,box:box(j),plays:(j.plays||[]).slice(-12).reverse().map(p=>({t:(p.clock||{}).displayValue||'',x:p.text||'',s:p.scoringPlay?`${p.awayScore}-${p.homeScore}`:''}))};
+}
+async function loadSeason(id,games){
+  const P={};let n=0;
+  const done=games.filter(g=>g.done);
+  for(let i=0;i<done.length;i+=5)await Promise.all(done.slice(i,i+5).map(async g=>{boxCache[g.id]=boxCache[g.id]||box(await get(`/summary?event=${g.id}`))}));
+  for(const g of done){const b=boxCache[g.id][id];if(!b||!b.length)continue;n++;
+    for(const q of b){if(!num(q.d.MIN))continue;const p=P[q.id]=P[q.id]||{name:q.name,g:0,MIN:0,PTS:0,REB:0,AST:0,STL:0,BLK:0,TO:0,FG:[0,0],'3PT':[0,0],FT:[0,0]};
+      p.name=q.name;p.g++;for(const k of['MIN','PTS','REB','AST','STL','BLK','TO'])p[k]+=num(q.d[k]);
+      for(const k of['FG','3PT','FT']){const[a,z]=String(q.d[k]||'0-0').split('-');p[k][0]+=num(a);p[k][1]+=num(z)}}}
+  return{n,players:Object.values(P).sort((a,b)=>b.PTS/b.g-a.PTS/a.g)};
+}
+function pickGame(gs){
+  const live=gs.find(g=>g.state==='in');if(live)return live;
+  const next=gs.find(g=>g.state==='pre'),last=gs.filter(g=>g.done).pop();
+  if(next&&new Date(next.date)-Date.now()<36e5*3)return next;
+  return last||next;
+}
+const TEAMS={183:'Syracuse',52:'Florida State',103:'Boston College',25:'California',228:'Clemson',150:'Duke',59:'Georgia Tech',97:'Louisville',2390:'Miami',152:'NC State',153:'North Carolina',87:'Notre Dame',221:'Pittsburgh',2567:'SMU',24:'Stanford',258:'Virginia',259:'Virginia Tech',154:'Wake Forest'};
+const $=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let team='183',side=null,S={},timer,run=0;
+try{const t=localStorage.getItem('team');if(TEAMS[t])team=t}catch(e){}
+const day=d=>new Date(d).toLocaleDateString([],{month:'short',day:'numeric'}),pct=a=>a[1]?(100*a[0]/a[1]).toFixed(1):'–';
+const KEYS=[['Field goals','fieldGoalsMade-fieldGoalsAttempted'],['Three-pointers','threePointFieldGoalsMade-threePointFieldGoalsAttempted'],['Free throws','freeThrowsMade-freeThrowsAttempted'],['Rebounds','totalRebounds'],['Offensive rebounds','offensiveRebounds'],['Assists','assists'],['Turnovers','totalTurnovers','turnovers'],['Steals','steals'],['Blocks','blocks'],['Fouls','fouls']];
+function tbl(h,rows){return'<table><thead><tr>'+h.map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((c,i)=>`<td${h[i]==='PTS'?' class="p"':''}>${E(c)}</td>`).join('')+'</tr>').join('')+'</tbody></table>'}
+function draw(){
+  const g=S.game,s=S.sched;$('title').textContent=TEAMS[team]+' basketball'+(s?`, ${s.record}`:'');document.title=TEAMS[team]+' live';
+  if(g){const[a,h]=g.teams,t=x=>`<div><span class="n">${E(x.name)}</span><b>${x.score==null||g.state==='pre'?'–':E(x.score)}</b><small>${E(x.record)}${x.halves.length?' · by half '+E(x.halves.join(', ')):''}</small></div>`;
+    $('score').innerHTML=t(a)+`<div id="clock">${E(g.state==='pre'?new Date(g.date).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):g.detail)}</div>`+t(h);
+    const mine=g.teams.findIndex(x=>x.id==team),p=g.home==null?null:Math.round(100*(mine===1?g.home:1-g.home));
+    $('wpbox').innerHTML=p==null||g.state!=='in'?'':`<div id="wp"><i style="width:${p}%"></i></div><div id="wpl"><span>${E(g.teams[mine].name)} win chance ${p}%</span><span>${E(g.teams[1-mine].name)} ${100-p}%</span></div>`;
+    const v=(x,k)=>x.stats[k[1]]??x.stats[k[2]];
+    $('cmp').innerHTML=g.state==='pre'?'<p class="m">Stats appear at tip-off.</p>':`<div class="cmp"><b>${E(a.abbr)}</b><span></span><b>${E(h.abbr)}</b></div>`+KEYS.filter(k=>v(a,k)!=null).map(k=>`<div class="cmp"><b>${E(v(a,k))}</b><span>${k[0]}</span><b>${E(v(h,k))}</b></div>`).join('');
+    $('plays').innerHTML=g.plays.map(p=>`<div class="row"><span>${E(p.t)}</span><span>${E(p.x)}</span><b>${E(p.s)}</b></div>`).join('')||'<p class="m">No plays yet.</p>';
+    if(!g.teams.some(x=>x.id==side))side=team;
+    $('tabs').innerHTML=g.teams.map(x=>`<button data-t="${E(x.id)}" aria-pressed="${x.id==side}">${E(x.name)}</button>`).join('');
+    const c=['MIN','PTS','REB','AST','STL','BLK','TO','FG','3PT','FT','PF'],b=(g.box[side]||[]).filter(q=>num(q.d.MIN)||num(q.d.PTS));
+    $('box').innerHTML=b.length?tbl(['Player',...c],b.map(q=>[q.name,...c.map(k=>q.d[k]??'')])):'<p class="m">No box score yet.</p>';}
+  if(S.season){$('sn').textContent=S.season.n+' finished games with box scores';
+    $('season').innerHTML=tbl(['Player','G','MIN','PTS','REB','AST','STL','BLK','TO','FG%','3P%','FT%'],S.season.players.map(p=>[p.name,p.g,...['MIN','PTS','REB','AST','STL','BLK','TO'].map(k=>(p[k]/p.g).toFixed(1)),pct(p.FG),pct(p['3PT']),pct(p.FT)]))}
+  else{$('sn').textContent='Loading box scores…';$('season').innerHTML=''}
+  if(s){const o=g=>`${g.site} ${g.rank?'No. '+g.rank+' ':''}${E(g.opp)}`;
+    $('res').innerHTML=s.games.filter(g=>g.done).reverse().map(g=>`<div class="row"><span>${day(g.date)}</span><span>${o(g)}</span><span class="${g.us>g.them?'W':''}">${g.us>g.them?'W':'L'} ${g.us}-${g.them}</span></div>`).join('');
+    $('up').innerHTML=s.games.filter(g=>g.state==='pre').slice(0,10).map(g=>`<div class="row"><span>${day(g.date)}</span><span>${o(g)}</span><span>${new Date(g.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</span></div>`).join('')}
+}
+const stamp=t=>$('stamp').textContent='Updated '+new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+async function tick(){
+  clearTimeout(timer);const me=++run,id=team;let wait=3e5;
+  try{const sched=await loadSchedule(id),p=pickGame(sched.games),game=p?await loadGame(p.id):null;
+    if(me!==run)return;const old=S.season;S={sched,game,season:old&&S.id===id?old:null,id};S.id=id;$('note').textContent='';stamp(Date.now());draw();
+    if(game&&(game.state==='in'||(game.state==='pre'&&new Date(game.date)-Date.now()<9e5)))wait=15e3;
+    const season=await loadSeason(id,sched.games);if(me!==run)return;S.season=season;draw();
+  }catch(e){if(me!==run)return;wait=3e4;$('note').innerHTML='<div class="w">Can’t reach ESPN right now, so '+(S.game?'these numbers are not updating.':'there is nothing to show yet.')+' If this is a preview inside an app, open the file in a web browser instead. Trying again every 30 seconds.</div>'}
+  timer=setTimeout(tick,wait);
+}
+$('team').innerHTML=Object.entries(TEAMS).sort((a,b)=>(b[0]==183)-(a[0]==183)||a[1].localeCompare(b[1])).map(([i,n])=>`<option value="${i}">${n}</option>`).join('');$('team').value=team;
+$('team').onchange=e=>{team=e.target.value;side=team;S={};try{localStorage.setItem('team',team)}catch(x){}for(const i of['score','wpbox','cmp','plays','tabs','box','res','up','stamp'])$(i).textContent='';draw();tick()};
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b){side=b.dataset.t;draw()}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+if(team==='183'&&SNAP){S={...SNAP.S,id:'183'};stamp(SNAP.at);draw()}
+tick();
+</script></body></html>
