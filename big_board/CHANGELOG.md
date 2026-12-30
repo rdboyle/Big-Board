@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.17
+
+- Fixed: sports, or anything else, that failed to load could stay missing for up to 10 minutes unless you refreshed the page, most likely right after an update. Failed reads are now tried again after 5 seconds, then 10, 20 and so on, up to every 5 minutes
+- A board opened while Big Board is restarting keeps trying instead of staying blank
+- The log says when a feed stops answering and when it is back
+
 ## 0.4.16
 
 - Your own station's current readings refresh every 30 seconds instead of every 5 minutes. How new each one is depends on your WeatherLink plan: every minute on Pro+, every 5 minutes on Pro and every 15 on Basic. The forecast and the charts refresh as before
