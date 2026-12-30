@@ -1,0 +1,131 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Florida State live</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a0d11);--ink:light-dark(#2b1118,#f7f1e6);--mut:light-dark(#6b5459,#c2b2a6);--line:light-dark(#e6dcd8,#43292f);--or:#ceb888;--ortext:light-dark(#782f40,#dcc899)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:1160px;margin:auto;padding:0 16px}h2{font-size:22px;margin:32px 0 10px;line-height:1.15}
+#top{background:#782f40;color:#fff;padding:14px 0 24px}#bar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:20px;margin:0}select,button{font:inherit;min-height:44px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+:focus-visible{outline:3px solid var(--ortext);outline-offset:2px}
+#score{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;text-align:center;padding:22px 0 10px}
+#score b{display:block;font-size:clamp(56px,15vw,120px);line-height:1;font-weight:800}#score .n{font-size:18px;font-weight:600}#score small,#stamp{color:#eadfd0;font-size:14px}
+#clock{background:var(--or);color:#000;font-weight:700;border-radius:6px;padding:6px 10px;max-width:120px}
+#wp{height:14px;display:flex;border-radius:7px;overflow:hidden;background:#4a1a26;margin-top:8px}#wp i{background:var(--or)}#wpl{display:flex;justify-content:space-between;font-size:14px;margin-top:4px}
+#note{background:#f3e6c6;color:#3a1a10;padding:10px 0;font-size:15px}#note:empty{display:none}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+.cmp{padding:9px 0;border-bottom:1px solid var(--line)}.cmp div{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:baseline}.cmp div>:last-child{text-align:right}.cmp small{color:var(--mut);font-size:14px;font-weight:400;white-space:nowrap}
+.cmp .bars{grid-template-columns:1fr 1fr;gap:4px;margin-top:5px}.bars span{height:12px;background:var(--line);display:flex;border-radius:3px;overflow:hidden}.bars span:first-child{justify-content:flex-end}.bars i{background:light-dark(#8d8583,#8f8480)}.bars i.me{background:var(--ortext)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:right;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mut);font-weight:600}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--bg)}td.p{font-weight:700;color:var(--ortext)}
+.row{display:grid;grid-template-columns:62px 1fr auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.row span:first-child{color:var(--mut)}.W{color:var(--ortext);font-weight:700}
+h3{font-size:16px;margin:22px 0 0;color:var(--ortext)}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}ul.m{color:var(--mut);font-size:14px;padding-left:20px}
+.tabs{display:flex;gap:8px;margin-bottom:8px}.tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}p.m,footer{color:var(--mut);font-size:14px}footer{padding:28px 0 40px}
+</style></head><body>
+<div id="top"><div class="w"><div id="bar"><h1 id="title">Florida State basketball</h1><select id="team" aria-label="Team"></select></div><div id="score"></div><div id="wpbox"></div><div id="stamp"></div></div></div>
+<div id="note" role="status"></div>
+<main class="w"><div class="two"><section><h2>Game stats</h2><div id="cmp"></div></section><section><h2>Latest plays</h2><div id="plays"></div></section></div>
+<h2>Box score</h2><div class="tabs" id="tabs"></div><div class="scroll" id="box"></div><p class="m">TS% is true shooting, which counts free throws and threes. USG% is the share of team possessions a player used while on the floor; 20% is average.</p>
+<h2>Season averages</h2><p class="m" id="sn"></p><div class="scroll" id="season"></div>
+<div class="two"><section><h2>Results</h2><div id="res"></div></section><section><h2>Coming up</h2><div id="up"></div></section></div>
+<footer>Data: ESPN's public feed, which can run behind the broadcast. Refreshes every 15 seconds during a game and every 5 minutes otherwise. Season averages count finished games only.</footer></main>
+<script>
+const API='https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball';
+const now=new Date(),SEASON=now.getFullYear()+(now.getMonth()>=6?1:0),boxCache={};
+const get=async u=>{const r=await fetch(API+u);if(!r.ok)throw Error('ESPN answered '+r.status);return r.json()};
+const num=v=>+(v||0)||0,sc=s=>s==null?null:num(typeof s==='object'?s.displayValue:s);
+const logo=t=>t.id;
+async function loadSchedule(id){
+  const j=await get(`/teams/${id}/schedule?season=${SEASON}`);
+  return{record:j.team.recordSummary||'',standing:j.team.standingSummary||'',games:(j.events||[]).map(e=>{
+    const c=e.competitions[0],a=c.competitors.find(x=>x.team.id==id),b=c.competitors.find(x=>x.team.id!=id),r=b.curatedRank&&b.curatedRank.current;
+    return{id:e.id,date:e.date,state:c.status.type.state,done:!!c.status.type.completed,us:sc(a.score),them:sc(b.score),opp:b.team.shortDisplayName||b.team.displayName,rank:r&&r<26?r:0,site:c.neutralSite?'vs':a.homeAway==='home'?'vs':'at'}})}
+}
+function box(j){
+  const o={};
+  for(const t of(j.boxscore&&j.boxscore.players)||[]){
+    const s=t.statistics[0]||{athletes:[]},L=s.labels||s.names||[];
+    o[t.team.id]=s.athletes.filter(q=>q.stats&&q.stats.length&&!q.didNotPlay).map(q=>{const d=Object.fromEntries(L.map((k,i)=>[k,q.stats[i]]));return{id:q.athlete.id,name:q.athlete.shortName||q.athlete.displayName,start:!!q.starter,d}});
+  }
+  return o;
+}
+async function loadGame(gid){
+  const j=await get(`/summary?event=${gid}`),c=j.header.competitions[0],st=c.status.type;
+  const teams=['away','home'].map(h=>{const t=c.competitors.find(x=>x.homeAway===h),bs=((j.boxscore&&j.boxscore.teams)||[]).find(x=>x.team.id==t.team.id);
+    return{id:t.team.id,name:t.team.shortDisplayName||t.team.location||t.team.displayName,abbr:t.team.abbreviation,score:t.score==null?null:num(t.score),record:((t.record||[])[0]||{}).displayValue||'',halves:(t.linescores||[]).map(x=>x.displayValue),stats:Object.fromEntries(((bs&&bs.statistics)||[]).map(x=>[x.name,x.displayValue]))}});
+  const w=(j.winprobability||[]).slice(-1)[0];
+  return{id:gid,date:c.date,state:st.state,detail:st.shortDetail||st.detail,teams,home:w?w.homeWinPercentage:null,box:box(j),plays:(j.plays||[]).slice(-12).reverse().map(p=>({t:(p.clock||{}).displayValue||'',x:p.text||'',s:p.scoringPlay?`${p.awayScore}-${p.homeScore}`:''}))};
+}
+const att=(q,k)=>num(String(q.d[k]||'0-0').split('-')[1]),used=q=>att(q,'FG')+.475*att(q,'FT')+num(q.d.TO);
+const teamUse=b=>b.reduce((t,q)=>({u:t.u+used(q),m:t.m+num(q.d.MIN)}),{u:0,m:0});
+const usage=(u,min,T)=>min&&T.u?(100*u*(T.m/5)/(min*T.u)).toFixed(1):'–',trueShot=(pts,fga,fta)=>fga+fta?(100*pts/(2*(fga+.475*fta))).toFixed(1):'–';
+async function loadSeason(id,games){
+  const P={};let n=0;
+  const done=games.filter(g=>g.done);
+  for(let i=0;i<done.length;i+=5)await Promise.all(done.slice(i,i+5).map(async g=>{boxCache[g.id]=boxCache[g.id]||box(await get(`/summary?event=${g.id}`))}));
+  for(const g of done){const b=boxCache[g.id][id];if(!b||!b.length)continue;n++;const T=teamUse(b);
+    for(const q of b){if(!num(q.d.MIN))continue;const p=P[q.id]=P[q.id]||{name:q.name,g:0,tu:0,tm:0,MIN:0,PTS:0,REB:0,AST:0,STL:0,BLK:0,TO:0,FG:[0,0],'3PT':[0,0],FT:[0,0]};
+      p.name=q.name;p.g++;p.tu+=T.u;p.tm+=T.m;for(const k of['MIN','PTS','REB','AST','STL','BLK','TO'])p[k]+=num(q.d[k]);
+      for(const k of['FG','3PT','FT']){const[a,z]=String(q.d[k]||'0-0').split('-');p[k][0]+=num(a);p[k][1]+=num(z)}}}
+  return{n,players:Object.values(P).sort((a,b)=>b.PTS/b.g-a.PTS/a.g)};
+}
+function pickGame(gs){
+  const live=gs.find(g=>g.state==='in');if(live)return live;
+  const next=gs.find(g=>g.state==='pre'),last=gs.filter(g=>g.done).pop();
+  if(next&&new Date(next.date)-Date.now()<36e5*3)return next;
+  return last||next;
+}
+const TEAMS={183:'Syracuse',52:'Florida State',103:'Boston College',25:'California',228:'Clemson',150:'Duke',59:'Georgia Tech',97:'Louisville',2390:'Miami',152:'NC State',153:'North Carolina',87:'Notre Dame',221:'Pittsburgh',2567:'SMU',24:'Stanford',258:'Virginia',259:'Virginia Tech',154:'Wake Forest'};
+const $=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let team='52',side=null,S={},timer,run=0;
+try{const t=localStorage.getItem('homeTeam');if(TEAMS[t])team=t}catch(e){}
+const day=d=>new Date(d).toLocaleDateString([],{month:'short',day:'numeric'}),pct=a=>a[1]?(100*a[0]/a[1]).toFixed(1):'–';
+const FG='fieldGoalsMade-fieldGoalsAttempted',T3='threePointFieldGoalsMade-threePointFieldGoalsAttempted',FT='freeThrowsMade-freeThrowsAttempted';
+// Each row gives [bar value, text, small text] for a team x against o. scale 100 = percent of 100; otherwise the higher team fills its bar.
+const div=(a,b)=>b?100*a/b:0,rate=(n,d,raw)=>{const z=div(n,d);return[z,z.toFixed(1)+'%',raw==null?'':String(raw)]},made=(m,a)=>[div(m,a),m+'-'+a,Math.round(div(m,a))+'%'];
+const GROUPS=[
+ ['Efficiency',[['Possessions (est.)',(x,o)=>[x.poss,String(Math.round(x.poss))]],['Points per 100',(x,o,avg)=>[div(x.pts,avg),div(x.pts,avg).toFixed(1)]]]],
+ ['Four factors',[['Effective FG%',x=>rate(x.fgm+.5*x.tm,x.fga)],['Turnover rate',x=>rate(x.to,x.poss,x.to)],['Offensive rebound %',(x,o)=>rate(x.or,x.or+o.dr,x.or)],['Free throw rate',x=>rate(x.fta,x.fga,x.fta)]]],
+ ['Shooting',[['True shooting %',x=>rate(x.pts,2*(x.fga+.475*x.fta))],['Field goals',x=>made(x.fgm,x.fga),100],['Three-pointers',x=>made(x.tm,x.ta),100],['Free throws',x=>made(x.ftm,x.fta),100]]],
+ ['Other rates',[['Assist rate',x=>rate(x.ast,x.fgm,x.ast)],['Steal rate',(x,o)=>rate(x.stl,o.poss,x.stl)],['Block rate',(x,o)=>rate(x.blk,o.fga-o.ta,x.blk)]]],
+ ['Totals',[['Rebounds',x=>[x.reb,String(x.reb)]],['Fouls',x=>[x.pf,String(x.pf)]]]]];
+const facts=t=>{const s=t.stats,p=k=>String(s[k]||'0-0').split('-').map(num),[fgm,fga]=p(FG),[tm,ta]=p(T3),[ftm,fta]=p(FT),or=num(s.offensiveRebounds),to=num(s.totalTurnovers??s.turnovers);
+  return{pts:num(t.score),fgm,fga,tm,ta,ftm,fta,or,to,dr:num(s.defensiveRebounds),reb:num(s.totalRebounds),ast:num(s.assists),stl:num(s.steals),blk:num(s.blocks),pf:num(s.fouls),poss:fga-or+to+.475*fta}};
+function tbl(h,rows){return'<table><thead><tr>'+h.map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((c,i)=>`<td${h[i]==='PTS'?' class="p"':''}>${E(c)}</td>`).join('')+'</tr>').join('')+'</tbody></table>'}
+function draw(){
+  const g=S.game,s=S.sched;$('title').textContent=TEAMS[team]+' basketball'+(s?`, ${s.record}`:'');document.title=TEAMS[team]+' live';
+  if(g){const[a,h]=g.teams,t=x=>`<div><span class="n">${E(x.name)}</span><b>${x.score==null||g.state==='pre'?'–':E(x.score)}</b><small>${E(x.record)}${x.halves.length?' · by half '+E(x.halves.join(', ')):''}</small></div>`;
+    $('score').innerHTML=t(a)+`<div id="clock">${E(g.state==='pre'?new Date(g.date).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):g.detail)}</div>`+t(h);
+    const mine=g.teams.findIndex(x=>x.id==team),p=g.home==null?null:Math.round(100*(mine===1?g.home:1-g.home));
+    $('wpbox').innerHTML=p==null||g.state!=='in'?'':`<div id="wp"><i style="width:${p}%"></i></div><div id="wpl"><span>${E(g.teams[mine].name)} win chance ${p}%</span><span>${E(g.teams[1-mine].name)} ${100-p}%</span></div>`;
+    const A=facts(a),H=facts(h),avg=(A.poss+H.poss)/2;
+    const line=([label,f,scale])=>{const n=[f(A,H,avg),f(H,A,avg)],top=scale||Math.max(n[0][0],n[1][0]),
+      tag=i=>n[i][2]?` <small>${E(n[i][2])}</small>`:'',bar=i=>`<span><i class="${g.teams[i].id==team?'me':''}" style="width:${top>0?Math.max(0,Math.min(100,100*n[i][0]/top)):0}%"></i></span>`;
+      return`<div class="cmp"><div><b>${E(n[0][1])}${tag(0)}</b><span>${label}</span><b>${E(n[1][1])}${tag(1)}</b></div><div class="bars" aria-hidden="true">${bar(0)}${bar(1)}</div></div>`};
+    $('cmp').innerHTML=g.state==='pre'||!(avg>0)?'<p class="m">Stats appear once the game is under way.</p>':`<div class="cmp"><div><b>${E(a.name)}</b><span></span><b>${E(h.name)}</b></div></div>`+GROUPS.map(([t,rows])=>`<h3>${t}</h3>`+rows.map(line).join('')).join('')+
+      `<details><summary>How these are worked out</summary><p class="m">The team with the higher number fills its bar. Field goals, threes and free throws instead fill from 0 to 100% made. Small numbers beside rates are the raw counts.</p><ul class="m"><li>Possessions: shots − offensive rebounds + turnovers + 0.475 × free throws attempted. An estimate.</li><li>Points per 100: points per 100 possessions, using both teams’ average.</li><li>Effective FG%: a made three counts as 1.5 makes.</li><li>Turnover rate: turnovers per 100 possessions. Lower is better.</li><li>Offensive rebound %: share of a team’s own misses it got back.</li><li>Free throw rate: free throws attempted per 100 shots.</li><li>True shooting %: scoring efficiency including free throws.</li><li>Assist rate: share of made shots that were assisted.</li><li>Steal rate: steals per 100 opponent possessions.</li><li>Block rate: share of opponent two-point shots blocked.</li></ul></details>`;
+    $('plays').innerHTML=g.plays.map(p=>`<div class="row"><span>${E(p.t)}</span><span>${E(p.x)}</span><b>${E(p.s)}</b></div>`).join('')||'<p class="m">No plays yet.</p>';
+    if(!g.teams.some(x=>x.id==side))side=team;
+    $('tabs').innerHTML=g.teams.map(x=>`<button data-t="${E(x.id)}" aria-pressed="${x.id==side}">${E(x.name)}</button>`).join('');
+    const c=['REB','AST','STL','BLK','TO','FG','3PT','FT','PF'],U=teamUse(g.box[side]||[]),b=(g.box[side]||[]).filter(q=>num(q.d.MIN)||num(q.d.PTS));
+    $('box').innerHTML=b.length?tbl(['Player','MIN','PTS','TS%','USG%',...c],b.map(q=>[q.name,q.d.MIN,q.d.PTS,trueShot(num(q.d.PTS),att(q,'FG'),att(q,'FT')),usage(used(q),num(q.d.MIN),U),...c.map(k=>q.d[k]??'')])):'<p class="m">No box score yet.</p>';}
+  if(S.season){$('sn').textContent=S.season.n+' finished games with box scores';
+    $('season').innerHTML=tbl(['Player','G','MIN','PTS','TS%','USG%','REB','AST','STL','BLK','TO','FG%','3P%','FT%'],S.season.players.map(p=>[p.name,p.g,...['MIN','PTS'].map(k=>(p[k]/p.g).toFixed(1)),trueShot(p.PTS,p.FG[1],p.FT[1]),usage(p.FG[1]+.475*p.FT[1]+p.TO,p.MIN,{u:p.tu,m:p.tm}),...['REB','AST','STL','BLK','TO'].map(k=>(p[k]/p.g).toFixed(1)),pct(p.FG),pct(p['3PT']),pct(p.FT)]))}
+  else{$('sn').textContent='Loading box scores…';$('season').innerHTML=''}
+  if(s){const o=g=>`${g.site} ${g.rank?'No. '+g.rank+' ':''}${E(g.opp)}`;
+    $('res').innerHTML=s.games.filter(g=>g.done).reverse().map(g=>`<div class="row"><span>${day(g.date)}</span><span>${o(g)}</span><span class="${g.us>g.them?'W':''}">${g.us>g.them?'W':'L'} ${g.us}-${g.them}</span></div>`).join('');
+    $('up').innerHTML=s.games.filter(g=>g.state==='pre').slice(0,10).map(g=>`<div class="row"><span>${day(g.date)}</span><span>${o(g)}</span><span>${new Date(g.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</span></div>`).join('')}
+}
+const stamp=t=>$('stamp').textContent='Updated '+new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
+async function tick(){
+  clearTimeout(timer);const me=++run,id=team;let wait=3e5;
+  try{const sched=await loadSchedule(id),p=pickGame(sched.games),game=p?await loadGame(p.id):null;
+    if(me!==run)return;const old=S.season;S={sched,game,season:old&&S.id===id?old:null,id};S.id=id;$('note').textContent='';stamp(Date.now());draw();
+    if(game&&(game.state==='in'||(game.state==='pre'&&new Date(game.date)-Date.now()<9e5)))wait=15e3;
+    const season=await loadSeason(id,sched.games);if(me!==run)return;S.season=season;draw();
+  }catch(e){if(me!==run)return;wait=3e4;$('note').innerHTML='<div class="w">Can’t reach ESPN right now, so '+(S.game?'these numbers are not updating.':'there is nothing to show yet.')+' If this is a preview inside an app, open the file in a web browser instead. Trying again every 30 seconds.</div>'}
+  timer=setTimeout(tick,wait);
+}
+$('team').innerHTML=Object.entries(TEAMS).sort((a,b)=>(b[0]==52)-(a[0]==52)||a[1].localeCompare(b[1])).map(([i,n])=>`<option value="${i}">${n}</option>`).join('');$('team').value=team;
+$('team').onchange=e=>{team=e.target.value;side=team;S={};try{localStorage.setItem('homeTeam',team)}catch(x){}for(const i of['score','wpbox','cmp','plays','tabs','box','res','up','stamp'])$(i).textContent='';draw();tick()};
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b){side=b.dataset.t;draw()}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+tick();
+</script></body></html>
