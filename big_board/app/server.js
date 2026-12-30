@@ -997,20 +997,22 @@ async function scores(lg) {
   games = games.filter((g) => g.state !== 'post' || now - g.t < 40 * 3600000).sort((a, b) => order[a.state] - order[b.state] || b.mine - a.mine || (a.state === 'post' ? b.t - a.t : a.t - b.t));
   return { league: lg, games };
 }
-// Every game being played now, in every league the board knows, whether or not it has a scoreboard page. Sports come in the
+// Every game being played now in the leagues picked under Scoreboards, and followed teams' games in any other league. Sports come in the
 // order of LEAGUES; within a league it is followed teams, then ranked ones, then by start time, so games hold their places.
 // Games due to start within the hour come along in soon, grouped the same way, for the page to show when it has room.
 const SPORT_NAME = { football: 'Football', basketball: 'Basketball', baseball: 'Baseball', hockey: 'Hockey', soccer: 'Soccer', volleyball: 'Volleyball' };
-const LEAGUE_TAG = { cfb: 'College', cbb: 'College men', wcbb: 'College women', cbase: 'College', csoft: 'Softball', wsoc: 'College women', msoc: 'College men', vball: 'College' }; // beside the sport's name
+const LEAGUE_TAG = { cfb: 'College', cbb: "Men's", wcbb: "Women's", cbase: 'College', csoft: 'Softball', epl: 'Premier', wsoc: "Women's", msoc: "Men's", vball: 'College' };
+// Badge colors, dark enough for white text. No two leagues of one sport share one; men's college is orange and women's purple throughout.
+const LEAGUE_COLOR = { nfl: '#2f6fdb', cfb: '#b4541a', cbb: '#b4541a', wcbb: '#8e4cc4', nba: '#cf3341', wnba: '#0f7a86', mlb: '#2f6fdb', nhl: '#5b6f86', cbase: '#b4541a', csoft: '#8e4cc4', mls: '#cf3341', nwsl: '#0f7a86', epl: '#2a7d4f', wsoc: '#8e4cc4', msoc: '#b4541a', vball: '#b4541a' };
 async function liveNow() {
-  const keys = Object.keys(LEAGUES), got = await Promise.all(keys.map((k) => allGames(k).catch(() => null))), missing = keys.filter((k, i) => !got[i]).map((k) => LEAGUES[k].name), now = Date.now();
-  if (missing.length === keys.length) throw new Error('ESPN is not answering');
+  const picked = BOARDS(), mine = new Set((await follows().catch(() => [])).map((f) => f.league)), keys = Object.keys(LEAGUES).filter((k) => picked.includes(k) || mine.has(k)), got = await Promise.all(keys.map((k) => allGames(k).catch(() => null))), missing = keys.filter((k, i) => !got[i]).map((k) => LEAGUES[k].name), now = Date.now();
+  if (keys.length && missing.length === keys.length) throw new Error('ESPN is not answering');
   const ranked = (g) => !!(g.home.rank || g.away.rank);
   const bySport = (want) => { const sports = new Map(); keys.forEach((k, i) => {
-    const on = (got[i] || []).filter(want).sort((a, b) => b.mine - a.mine || ranked(b) - ranked(a) || a.t - b.t || a.id - b.id); if (!on.length) return;
-    const s = LEAGUES[k].path.split('/')[0]; if (!sports.has(s)) sports.set(s, { sport: s, name: SPORT_NAME[s], leagues: [] });
-    sports.get(s).leagues.push({ name: LEAGUE_TAG[k] || LEAGUES[k].name, games: on });
-  }); return [...sports.values()]; }, count = (list) => list.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.games.length, 0), 0);
+    const on = (got[i] || []).filter((g) => (g.mine || picked.includes(k)) && want(g)).sort((a, b) => b.mine - a.mine || ranked(b) - ranked(a) || a.t - b.t || a.id - b.id); if (!on.length) return;
+    const s = LEAGUES[k].path.split('/')[0]; if (!sports.has(s)) sports.set(s, { sport: s, name: SPORT_NAME[s], games: [] });
+    sports.get(s).games.push(...on.map((g) => ({ ...g, league: LEAGUE_TAG[k] || LEAGUES[k].name, leagueColor: LEAGUE_COLOR[k] })));
+  }); return [...sports.values()]; }, count = (list) => list.reduce((n, s) => n + s.games.length, 0);
   // when ESPN stops answering the last scoreboard is kept, so a game that began long ago is not taken as still on
   const list = bySport((g) => g.state === 'in' && now - g.t < 10 * 3600000);
   const soon = bySport((g) => g.state === 'pre' && !g.tba && g.t - now <= 3600000 && now - g.t < 1800000); // a late start stays for half an hour
