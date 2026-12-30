@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.19
+
+- Planes from your own ADS-B receiver refresh every second instead of every 5 (or every 2 with the public networks off). If the receiver stops answering for about 5 seconds, the public networks take over at the pace they had before
+- Planes heard only every few seconds move smoothly on the map instead of jumping when they are heard again
+- The maps under the planes no longer load again at each refresh
+
 ## 0.4.18
 
 - The On now page marks each game's league with a colored badge and edge, live football included, where down and distance used to take the league's place. The TV channel is on live games too
