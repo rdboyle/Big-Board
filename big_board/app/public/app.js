@@ -44,10 +44,13 @@ function retry(name) {
   clearTimeout(again[name]); const d = S[name]; if (!d || !(d.error || d.partial)) { tries[name] = 0; return; }
   tries[name] = tries[name] || 0; again[name] = setTimeout(() => load(name), Math.min(300, 5 * 2 ** tries[name]) * 1000); tries[name]++;
 }
+const loading = {};
 async function load(name) {
+  // planes are asked for every second, so one slow answer isn't asked for again on top (it would hold up every other read)
+  if (name === 'planes') { if (Date.now() - (loading.planes || 0) < 40000) return; loading.planes = Date.now(); }
   const mock = name === 'games' && new URLSearchParams(location.search).get('mock');
   try { S[name] = await (await fetch('api/' + name + (mock ? '?mock=' + encodeURIComponent(mock) : ''))).json(); } catch (e) { S[name] = { error: 'server not reachable' }; }
-  if (name === 'planes') S.planesAt = Date.now() - (S.planes.age || 0) * 1000;
+  if (name === 'planes') { loading.planes = 0; S.planesAt = Date.now() - (S.planes.age || 0) * 1000; }
   retry(name); render(name);
 }
 function every(name, seconds) { load(name); setInterval(() => load(name), seconds * 1000); }
@@ -158,12 +161,22 @@ const altColor = (a) => (a == null ? '#c9d3dd' : a < 5000 ? '#3ecf6e' : a < 3000
 const altText = (a) => (a == null ? '' : a >= 18000 ? 'FL' + Math.round(a / 100) : a.toLocaleString());
 const trend = (v) => (v == null ? '' : v > 300 ? '↑' : v < -300 ? '↓' : '');
 // Where a plane is right now: its last reported position carried along its track at its speed for the seconds since
-// that report (up to a minute), so the arrows glide between updates instead of jumping.
+// the plane sent it (up to a minute), so the arrows glide between updates instead of jumping.
 function livePos(p) {
-  const dt = Math.min(60, Math.max(0, (Date.now() - (S.planesAt || Date.now())) / 1000)), K = Math.PI / 180;
+  const dt = Math.min(60, Math.max(0, (Date.now() - (S.planesAt || Date.now())) / 1000 + (p.posAge || 0))), K = Math.PI / 180;
   let e = (p.lon - CFG.home.lon) * 69.05 * Math.cos(CFG.home.lat * K), n = (p.lat - CFG.home.lat) * 69.05;
   if (p.speed && p.track != null) { const mi = p.speed * 1.15078 * dt / 3600; e += mi * Math.sin(p.track * K); n += mi * Math.cos(p.track * K); }
   return { e, n, miles: Math.hypot(e, n) };
+}
+// Puts new content in a tile but keeps the map pictures already there, so a tile redrawn every second doesn't load them again.
+// One that failed to load is tried again after 30 seconds.
+function redraw(el, html) {
+  const t = document.createElement('template'), now = Date.now(), had = [...el.querySelectorAll('img')].filter((i) => !i.complete || i.naturalWidth || now - i.since < 30000), back = []; t.innerHTML = html;
+  for (const i of t.content.querySelectorAll('img')) {
+    const o = had.find((x) => x.getAttribute('src') === i.getAttribute('src') && x.getAttribute('style') === i.getAttribute('style'));
+    if (o) { const hold = document.createElement('i'); i.replaceWith(hold); back.push([hold, o]); } else i.since = now; // the old picture goes back once the rest is on the page: inside the template it would load again
+  }
+  el.replaceChildren(t.content); for (const [hold, o] of back) hold.replaceWith(o);
 }
 const LABEL_SPOT = new Map(); // which spot around its arrow each plane's label last used, per map size
 // mode '' = home tile and alert map with range rings; 'p' = Planes screen: a wider map, where only planes inside the ring and the
@@ -258,14 +271,14 @@ function renderAlert() {
   const p = (S.planes && S.planes.planes || []).find((x) => x.hex === S.alertHex); if (!p) return;
   const rt = routeOf(p);
   const routeLine = rt ? `<div class="num code" style="font-size:58px;line-height:1.05">${esc(rt.from.code)} <span class="acc">→</span> ${esc(rt.to.code)}</div><div style="font-size:30px">${esc(rt.from.city)} to ${esc(rt.to.city)}</div>` : '';
-  $('s-alert').innerHTML = `<div class="tile flush" style="width:1000px;flex:none"><img class="fill" src="img/base-home" alt=""><div class="fill" data-psvg="1000,1000,1,,${esc(p.hex)}">${planeSvg(1000, 1000, true, '', p.hex)}</div></div>
+  redraw($('s-alert'), `<div class="tile flush" style="width:1000px;flex:none"><img class="fill" src="img/base-home" alt=""><div class="fill" data-psvg="1000,1000,1,,${esc(p.hex)}">${planeSvg(1000, 1000, true, '', p.hex)}</div></div>
   <div class="grow" style="display:flex;flex-direction:column;gap:22px">${p.watch ? `<div class="row" style="gap:18px"><span class="num" style="font-size:44px;line-height:1;padding:8px 18px 10px;border-radius:10px;background:${watchColor(p.watch)};color:#1b0a16">${esc(p.watch.word)}</span><span class="lab">${p.miles <= S.planes.ringMiles ? `inside ${S.planes.ringMiles} miles` : 'in the area'}</span></div>` : `<div class="lab acc">New inside ${S.planes.ringMiles} miles</div>`}
   <div class="num code" style="font-size:120px">${esc(p.flight || p.hex.toUpperCase())}</div><div class="mut" style="font-size:36px">${esc([rt ? rt.airline : null, p.typeName || p.type || 'Type not reported', p.watch && p.reg && p.reg !== p.flight ? p.reg : null].filter(Boolean).join(' · '))}</div>${routeLine}
   <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 24px">
   <div><div class="lab">Altitude</div><div class="num code" style="font-size:76px">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</div></div>
   <div><div class="lab">Speed</div><div class="num" style="font-size:76px">${dash(p.speed)} <small>kt</small></div></div>
   <div><div class="lab">Distance</div><div class="num" style="font-size:76px">${p.miles} <small>mi ${compass(p.bearing)}</small></div></div>
-  <div><div class="lab">Look</div><div class="num" style="font-size:76px">${lookUp(p)}° <small>up, ${compass(p.bearing)}</small></div></div></div></div>`;
+  <div><div class="lab">Look</div><div class="num" style="font-size:76px">${lookUp(p)}° <small>up, ${compass(p.bearing)}</small></div></div></div></div>`);
 }
 // Your airport's latest report, decoded into plain lines, with the raw report underneath.
 const COVER = { FEW: 'Few', SCT: 'Scattered', BKN: 'Broken', OVC: 'Overcast', OVX: 'Sky obscured', CLR: 'Clear', SKC: 'Clear', CAVOK: 'Clear' };
@@ -532,21 +545,25 @@ const R = {
     const rows = list.slice(0, max).map((p) => `<div class="row" style="gap:12px;padding:7px ${p.watch ? '10px' : '0'};${p.watch ? `margin:0 -10px;border-radius:8px;background:${watchColor(p.watch)}26;` : ''}border-bottom:1px solid var(--line)"><div style="width:8px;height:40px;border-radius:3px;background:${altColor(p.alt)};flex:none"></div>
       <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="num code" style="font-size:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.flight || p.hex.toUpperCase())} <small class="mut pl-type">${esc([p.type, p.typeName].filter(Boolean).join(' · '))}</small></span><span class="num code" style="flex:none;font-size:28px;white-space:nowrap;color:${altColor(p.alt)}">${esc(altText(p.alt) || '–')} ${trend(p.vrate)}</span></div>
       <div class="row between mut" style="font-size:21px;gap:10px"><span style="white-space:nowrap">${p.miles} mi ${compass(p.bearing)}</span>${p.watch ? `<span style="color:${watchColor(p.watch)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.watch.word)}</span>` : (() => { const r = routeOf(p); return r ? `<span style="color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.from.code)} → ${esc(r.to.code)} <span class="mut">${esc(r.to.city)}</span></span>` : '<span></span>'; })()}<span style="white-space:nowrap">${p.speed == null ? '' : p.speed + ' kt'}</span></div></div></div>`).join('');
-    el.innerHTML = `<div class="tile flush" style="width:${MW}px;flex:none"><img class="fill" src="img/base-area" alt="" style="filter:brightness(.62) saturate(.8)"><img class="fill" src="img/lines-area" alt="" style="filter:brightness(2.1) contrast(1.1);opacity:.9"><div class="fill" data-psvg="${MW},${MH},1,p">${planeSvg(MW, MH, true, 'p')}</div></div>
+    redraw(el, `<div class="tile flush" style="width:${MW}px;flex:none"><img class="fill" src="img/base-area" alt="" style="filter:brightness(.62) saturate(.8)"><img class="fill" src="img/lines-area" alt="" style="filter:brightness(2.1) contrast(1.1);opacity:.9"><div class="fill" data-psvg="${MW},${MH},1,p">${planeSvg(MW, MH, true, 'p')}</div></div>
       <div class="tile grow" style="gap:2px;min-width:0;padding:22px 24px"><div class="lab acc">Overhead${d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div><div class="lab" style="padding-bottom:6px">${d.error ? 'Plane feed not answering' : `${on.length} on the map · ${inside} inside ${d.ringMiles} mi${d.age >= 60 ? ` · ${Math.round(d.age / 60)} min old` : ''}`}</div>
       ${d.error ? `<div class="err" style="font-size:20px;padding-top:12px">Tried ${esc(d.network)} and none answered: ${esc(d.error)}</div>` : rows || '<div class="mut" style="font-size:24px;padding-top:12px">Nothing in the air nearby right now</div>'}${list.length > max ? `<div class="mut" style="font-size:19px;padding-top:8px">and ${list.length - max} more</div>` : ''}${d.fellBack ? `<div class="mut push" style="font-size:18px">${esc(d.fellBack.join(', '))} did not answer, so this is from ${esc(d.network || 'your receiver')}</div>` : ''}
-      ${(d.noPosition || []).length ? `<div class="mut push" style="font-size:19px">Heard, no position: ${d.noPosition.map((q) => esc(q.flight || q.hex.toUpperCase()) + ' ' + q.rssi + ' dB').join(' · ')}</div>` : ''}</div>`;
+      ${(d.noPosition || []).length ? `<div class="mut push" style="font-size:19px">Heard, no position: ${d.noPosition.map((q) => esc(q.flight || q.hex.toUpperCase()) + ' ' + q.rssi + ' dB').join(' · ')}</div>` : ''}</div>`);
   },
-  planes() {
-    try { R.planeScreen(); } catch (e) { console.error(e); }
+  planeTile() {
     const d = S.planes || {};
     if (!CFG.adsb.configured) { $('t-planes').innerHTML = `<img class="fill" src="img/base-home-wide" alt=""><div class="chip lab" style="left:16px;top:14px;color:var(--ink)">Overhead · no plane feed set in config.json</div>`; return; }
     const inside = (d.planes || []).filter((p) => p.miles <= d.ringMiles).length, np = (d.noPosition || [])[0];
-    $('t-planes').innerHTML = `<img class="fill" src="img/base-home-wide" alt=""><div class="fill" data-psvg="472,400,0">${planeSvg(472, 400)}</div>
+    redraw($('t-planes'), `<img class="fill" src="img/base-home-wide" alt=""><div class="fill" data-psvg="472,400,0">${planeSvg(472, 400)}</div>
       <div class="chip lab" style="left:16px;top:14px;color:var(--ink)">Overhead${d.error ? '' : d.demo ? ' · sample' : d.network ? ' · ' + esc(d.network) : ''}</div>
       <div class="chip lab acc" style="right:16px;top:14px">${d.error ? 'Plane feed not answering' : inside + ' inside ' + d.ringMiles + ' mi'}</div>
-      ${np ? `<div class="chip row" style="left:16px;right:16px;bottom:14px;font-size:22px"><span class="lab" style="color:#e05cff">Heard, no position</span><span>${esc((np.flight || np.hex || '').toUpperCase())} · signal ${dash(np.rssi)} dB</span></div>` : ''}`;
-    checkNewPlanes(); if (Date.now() < alertUntil) renderAlert();
+      ${np ? `<div class="chip row" style="left:16px;right:16px;bottom:14px;font-size:22px"><span class="lab" style="color:#e05cff">Heard, no position</span><span>${esc((np.flight || np.hex || '').toUpperCase())} · signal ${dash(np.rssi)} dB</span></div>` : ''}`);
+  },
+  // The one on screen is redrawn with every answer, the hidden ones every 5 seconds
+  planes() {
+    const slow = Date.now() - (S.planesDrawn || 0) >= 5000; if (slow) S.planesDrawn = Date.now();
+    for (const [id, draw] of [['s-planes', R.planeScreen], ['t-planes', R.planeTile]]) if (slow || $(id).offsetParent) try { draw(); } catch (e) { console.error(e); }
+    S.planesTick = Date.now(); checkNewPlanes(); if (Date.now() < alertUntil) renderAlert();
   },
   moon() { R.moonTide(); }, tides() { R.moonTide(); R.tideScreen(); }, flow() { if (S.tides) R.tideScreen(); },
   moonTide() {
@@ -1286,5 +1303,5 @@ function gear() { if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<
   setInterval(() => render('moon'), 30000); // keeps the sunset countdown and the sun's place in the sky current
   setInterval(() => render('sports'), 30000); // keeps the next-game countdown current
   every('planes', CFG.adsb.configured ? (CFG.adsb.poll || 2) : 3600);
-  if (CFG.adsb.configured) setInterval(() => { if (S.planes && S.planes.planes) document.querySelectorAll('[data-psvg]').forEach((el) => { if (!el.offsetParent) return; const [w, h, b, m, hx] = el.dataset.psvg.split(','); el.innerHTML = planeSvg(+w, +h, b === '1', m || '', hx || null); }); }, 1000); // redraw each second so the arrows move between updates
+  if (CFG.adsb.configured) setInterval(() => { if (S.planes && S.planes.planes && Date.now() - (S.planesTick || 0) > 900) document.querySelectorAll('[data-psvg]').forEach((el) => { if (!el.offsetParent) return; const [w, h, b, m, hx] = el.dataset.psvg.split(','); el.innerHTML = planeSvg(+w, +h, b === '1', m || '', hx || null); }); }, 1000); // redraw each second so the arrows move between updates, unless an update just did
 })();

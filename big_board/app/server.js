@@ -1370,8 +1370,8 @@ async function sports() {
   });
 }
 
-// Planes straight from your own receiver. Fresh every 2 seconds.
 // Plane sources, tried in order until one answers: your own receiver (adsb.url) if set, then the public networks.
+// Your own receiver is read every second, which is how often it writes a new file; the networks keep their slower pace.
 const planesMiles = () => Math.max(CFG.adsb.mapMiles || 16, CFG.adsb.planesMiles || 75); // from the middle of the Planes page's map to its top
 function planeSources() {
   const nm = Math.min(250, Math.max(Math.ceil(watchCfg().miles / 1.15078) + 2, Math.ceil(planesMiles() * 1.45))); // nautical miles, enough to reach the corners of the wide Planes map
@@ -1472,7 +1472,7 @@ async function fetchPlanes(src) {
   if (rest && Date.now() < rest.until) throw new Error(`${rest.why}, trying again in ${waitText(rest.until - Date.now())}`);
   try {
     if (!src.own) countPlaneRead(src.name);
-    const r = await fetch(src.url, { headers: UA, signal: AbortSignal.timeout(15000) });
+    const r = await fetch(src.url, { headers: UA, signal: AbortSignal.timeout(src.own ? 5000 : 15000) });
     if (!src.own && r.status === 429) countPlaneRead(src.name, true);
     paceDaily(src, r.headers);
     if (!r.ok) {
@@ -1489,6 +1489,8 @@ async function fetchPlanes(src) {
   }
 }
 // Each answer says how old its positions are, so the arrows keep gliding from where the planes were when they were read.
+const NET_GAP = () => Math.max(2, CFG.adsb.networkSeconds || 5);
+let planesKeep = 0; // seconds the latest answer is kept. A second's worth is a little under one, so a board asking every second always gets a new one
 let lastPlanes = null; // the last good answer, shown for up to 5 minutes when nothing newer can be had
 async function planes() {
   const v = await readPlanes();
@@ -1497,8 +1499,8 @@ async function planes() {
 async function readPlanes() {
   const sources = planeSources();
   if (!sources.length) return { configured: false, planes: [], noPosition: [] };
-  const ownOnly = sources.length === 1 && sources[0].own;
-  return cached('planes', ownOnly ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5), async () => {
+  return cached('planes', planesKeep, async () => {
+    planesKeep = sources.length === 1 && sources[0].own ? 2 : NET_GAP(); // unless the receiver answers, below
     const fails = [], last = lastPlanes, lastAge = last ? Date.now() - Date.parse(last.time) : Infinity;
     for (const src of sources) {
       let j;
@@ -1507,12 +1509,16 @@ async function readPlanes() {
         if (last && lastAge < 300000) return last;
         fails.push(`${src.name}: next read in ${waitText(planeNext.get(src.name) - Date.now())}`); continue;
       }
-      try { j = await fetchPlanes(src); } catch (e) { fails.push(`${src.name}: ${e.message}`); continue; }
+      try { j = await fetchPlanes(src); } catch (e) {
+        if (src.own && last && !last.network && Date.now() - Date.parse(last.time) < 5000) { planesKeep = 0.7; return last; } // one missed read: ask it again before turning to a network
+        fails.push(`${src.name}: ${e.message}`); continue;
+      }
+      if (src.own) planesKeep = 0.7;
       const planes = [], noPosition = [], W = watchCfg();
       for (const a of j.aircraft || j.ac || []) {
         if (a.seen != null && a.seen > 60) continue;
         if (a.alt_baro === 'ground') continue; // parked and taxiing aircraft only clutter the map
-        const base = { hex: a.hex, flight: (a.flight || '').trim() || null, alt: typeof a.alt_baro === 'number' ? a.alt_baro : (a.alt_baro === 'ground' ? 0 : null), speed: a.gs == null ? null : Math.round(a.gs), track: a.track ?? null, vrate: a.baro_rate ?? a.geom_rate ?? null, type: a.t || null, rssi: a.rssi ?? null, squawk: a.squawk || null, reg: a.r || null, typeName: typeName(a.t), watch: watchOf(a, W) };
+        const base = { hex: a.hex, flight: (a.flight || '').trim() || null, alt: typeof a.alt_baro === 'number' ? a.alt_baro : (a.alt_baro === 'ground' ? 0 : null), speed: a.gs == null ? null : Math.round(a.gs), track: a.track ?? null, vrate: a.baro_rate ?? a.geom_rate ?? null, type: a.t || null, rssi: a.rssi ?? null, squawk: a.squawk || null, reg: a.r || null, posAge: a.seen_pos || 0, typeName: typeName(a.t), watch: watchOf(a, W) };
         if (typeof a.lat === 'number' && typeof a.lon === 'number') {
           const d = milesAndBearing(CFG.home.lat, CFG.home.lon, a.lat, a.lon);
           planes.push({ ...base, lat: a.lat, lon: a.lon, miles: +d.miles.toFixed(1), bearing: Math.round(d.bearing) });
@@ -2060,7 +2066,7 @@ http.createServer(async (req, res) => {
       if (name === 'rev') return send(200, JSON.stringify({ rev: REV }));
       if (name === 'game' && LEAGUES[url.searchParams.get('league')]) { try { return send(200, JSON.stringify(await gameDeep(url.searchParams.get('league')))); } catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); } }
       if (name.startsWith('settings')) return settingsApi(name, url, req, send);
-      if (name === 'config') return send(200, JSON.stringify({ theme: themeCfg(), startChannel: startChannel(), watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO || (CFG.adsb.url && planeSources().length === 1) ? 2 : Math.max(2, CFG.adsb.networkSeconds || 5) }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, hasStation: !!(CFG.weatherlink && CFG.weatherlink.apiKey && CFG.weatherlink.apiSecret), rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: hasTeams(), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error, kind: SETUP.kind, who: SETUP.who } }));
+      if (name === 'config') return send(200, JSON.stringify({ theme: themeCfg(), startChannel: startChannel(), watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO ? 2 : CFG.adsb.url ? 1 : NET_GAP() }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, hasStation: !!(CFG.weatherlink && CFG.weatherlink.apiKey && CFG.weatherlink.apiSecret), rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: hasTeams(), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error, kind: SETUP.kind, who: SETUP.who } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = name === 'lake' && !CFG.lake ? null : demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }
