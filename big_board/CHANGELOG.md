@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.18
+
+- The On now page marks each game's league with a colored badge and edge, live football included, where down and distance used to take the league's place. The TV channel is on live games too
+- The On now page shows only the leagues picked under **Scoreboards** on the settings page, plus your teams' games in any other league. It used to show every league Big Board knows
+
 ## 0.4.17
 
 - Fixed: sports, or anything else, that failed to load could stay missing for up to 10 minutes unless you refreshed the page, most likely right after an update. Failed reads are now tried again after 5 seconds, then 10, 20 and so on, up to every 5 minutes
