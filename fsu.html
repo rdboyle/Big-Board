@@ -11,6 +11,7 @@ h1{font-size:20px;margin:0}select,button{font:inherit;min-height:44px;border-rad
 #clock{background:var(--or);color:#000;font-weight:700;border-radius:6px;padding:6px 10px;max-width:120px}
 #wp{height:14px;display:flex;border-radius:7px;overflow:hidden;background:#4a1a26;margin-top:8px}#wp i{background:var(--or)}#wpl{display:flex;justify-content:space-between;font-size:14px;margin-top:4px}
 #note{background:#f3e6c6;color:#3a1a10;padding:10px 0;font-size:15px}#note:empty{display:none}
+#next{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 16px;border-top:1px solid #a5707c;margin-top:12px;padding:12px 0 8px}#next[hidden]{display:none}#count{font-size:26px;line-height:1.2;color:var(--or)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
 .cmp{padding:9px 0;border-bottom:1px solid var(--line)}.cmp div{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:baseline}.cmp div>:last-child{text-align:right}.cmp small{color:var(--mut);font-size:14px;font-weight:400;white-space:nowrap}
 .cmp .bars{grid-template-columns:1fr 1fr;gap:4px;margin-top:5px}.bars span{height:12px;background:var(--line);display:flex;border-radius:3px;overflow:hidden}.bars span:first-child{justify-content:flex-end}.bars i{background:light-dark(#8d8583,#8f8480)}.cmp b.lose{font-weight:400;color:var(--mut)}.bars i.lose{opacity:.35}.bars i.me{background:var(--ortext)}
@@ -19,7 +20,7 @@ h1{font-size:20px;margin:0}select,button{font:inherit;min-height:44px;border-rad
 h3{font-size:16px;margin:22px 0 0;color:var(--ortext)}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}ul.m{color:var(--mut);font-size:14px;padding-left:20px}
 .tabs{display:flex;gap:8px;margin-bottom:8px}.tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}p.m,footer{color:var(--mut);font-size:14px}footer{padding:28px 0 40px}
 </style></head><body>
-<div id="top"><div class="w"><div id="bar"><h1 id="title">Florida State basketball</h1><select id="team" aria-label="Team"></select></div><div id="score"></div><div id="wpbox"></div><div id="stamp"></div></div></div>
+<div id="top"><div class="w"><div id="bar"><h1 id="title">Florida State basketball</h1><select id="team" aria-label="Team"></select></div><div id="score"></div><div id="wpbox"></div><div id="next" hidden><span id="nextgame"></span><b id="count" role="timer"></b></div><div id="stamp"></div></div></div>
 <div id="note" role="status"></div>
 <main class="w"><div class="two"><section><h2>Game stats</h2><div id="cmp"></div></section><section><h2>Latest plays</h2><div id="plays"></div></section></div>
 <h2>Box score</h2><div class="tabs" id="tabs"></div><div class="scroll" id="box"></div><p class="m">TS% is true shooting, which counts free throws and threes. USG% is the share of team possessions a player used while on the floor; 20% is average.</p>
@@ -36,7 +37,7 @@ async function loadSchedule(id){
   const j=await get(`/teams/${id}/schedule?season=${SEASON}`);
   return{record:j.team.recordSummary||'',standing:j.team.standingSummary||'',games:(j.events||[]).map(e=>{
     const c=e.competitions[0],a=c.competitors.find(x=>x.team.id==id),b=c.competitors.find(x=>x.team.id!=id),r=b.curatedRank&&b.curatedRank.current;
-    return{id:e.id,date:e.date,state:c.status.type.state,done:!!c.status.type.completed,us:sc(a.score),them:sc(b.score),opp:b.team.shortDisplayName||b.team.displayName,rank:r&&r<26?r:0,site:c.neutralSite?'vs':a.homeAway==='home'?'vs':'at'}})}
+    return{id:e.id,date:e.date,tbd:e.timeValid===false||c.timeValid===false,state:c.status.type.state,done:!!c.status.type.completed,us:sc(a.score),them:sc(b.score),opp:b.team.shortDisplayName||b.team.displayName,rank:r&&r<26?r:0,site:c.neutralSite?'vs':a.homeAway==='home'?'vs':'at'}})}
 }
 function box(j){
   const o={};
@@ -130,6 +131,7 @@ function draw(){
     $('tabs').innerHTML=sides.map(x=>`<button data-t="${E(x.id)}" aria-pressed="${x.id==side}">${E(x.name)}</button>`).join('');
     const c=['REB','AST','STL','BLK','TO','FG','3PT','FT','PF'],U=teamUse(g.box[side]||[]),b=(g.box[side]||[]).filter(q=>num(q.d.MIN)||num(q.d.PTS));
     $('box').innerHTML=b.length?tbl(['Player','MIN','PTS','TS%','USG%',...c],b.map(q=>[q.name,q.d.MIN,q.d.PTS,trueShot(num(q.d.PTS),att(q,'FG'),att(q,'FT')),usage(used(q),num(q.d.MIN),U),...c.map(k=>q.d[k]??'')])):'<p class="m">No box score yet.</p>';}
+  countdown();
   if(S.season){$('sn').textContent=S.season.n+' finished games with box scores';
     $('season').innerHTML=tbl(['Player','G','MIN','PTS','TS%','USG%','REB','AST','STL','BLK','TO','FG%','3P%','FT%'],S.season.players.map(p=>[p.name,p.g,...['MIN','PTS'].map(k=>(p[k]/p.g).toFixed(1)),trueShot(p.PTS,p.FG[1],p.FT[1]),usage(p.FG[1]+.475*p.FT[1]+p.TO,p.MIN,{u:p.tu,m:p.tm}),...['REB','AST','STL','BLK','TO'].map(k=>(p[k]/p.g).toFixed(1)),pct(p.FG),pct(p['3PT']),pct(p.FT)]))}
   else{$('sn').textContent='Loading box scores…';$('season').innerHTML=''}
@@ -137,12 +139,22 @@ function draw(){
     $('res').innerHTML=s.games.filter(g=>g.done).reverse().map(g=>`<div class="row"><span>${day(g.date)}</span><span>${o(g)}</span><span class="${g.us>g.them?'W':''}">${g.us>g.them?'W':'L'} ${g.us}-${g.them}</span></div>`).join('');
     $('up').innerHTML=s.games.filter(g=>g.state==='pre').slice(0,10).map(g=>`<div class="row"><span>${day(g.date)}</span><span>${o(g)}</span><span>${new Date(g.date).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</span></div>`).join('')}
 }
+function countdown(){
+  const s=S.sched,g=s&&s.games.find(x=>x.state==='pre'),live=S.game?S.game.state==='in':!!s&&s.games.some(x=>x.state==='in');
+  $('next').hidden=!g||live;if(!g||live)return;
+  const d=new Date(g.date),ms=d-Date.now(),z=Math.max(0,Math.floor(ms/1000)),p=n=>String(n).padStart(2,'0'),days=Math.floor(z/86400);
+  $('nextgame').textContent=`Next game: ${g.site} ${g.rank?'No. '+g.rank+' ':''}${g.opp}, ${d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})}${g.tbd?', time not set':', '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}`;
+  $('count').textContent=g.tbd?(days>0?`${days} day${days===1?'':'s'}`:'Soon'):ms<=0?'Starting now':`${days?days+'d ':''}${p(Math.floor(z/3600)%24)}h ${p(Math.floor(z/60)%60)}m ${p(z%60)}s`;
+}
+setInterval(countdown,1000);
 const stamp=t=>$('stamp').textContent='Updated '+new Date(t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
 async function tick(){
   clearTimeout(timer);const me=++run,id=team;let wait=3e5;
   try{const sched=await loadSchedule(id),p=pickGame(sched.games),game=p?await loadGame(p.id):null;
     if(me!==run)return;const old=S.season;S={sched,game,season:old&&S.id===id?old:null,id};S.id=id;$('note').textContent='';stamp(Date.now());draw();
     if(game&&(game.state==='in'||(game.state==='pre'&&new Date(game.date)-Date.now()<9e5)))wait=15e3;
+    else if(game&&game.state==='post'&&p.state==='in')wait=3e4;
+    const up=sched.games.find(x=>x.state==='pre');if(up){const m=new Date(up.date)-Date.now();if(m>9e5&&m-9e5<wait)wait=Math.max(5e3,m-9e5)}
     const season=await loadSeason(id,sched.games);if(me!==run)return;S.season=season;draw();
   }catch(e){if(me!==run)return;wait=3e4;$('note').innerHTML='<div class="w">Can’t reach ESPN right now, so '+(S.game?'these numbers are not updating.':'there is nothing to show yet.')+' If this is a preview inside an app, open the file in a web browser instead. Trying again every 30 seconds.</div>'}
   timer=setTimeout(tick,wait);
