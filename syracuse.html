@@ -74,7 +74,7 @@ const $=i=>document.getElementById(i),E=s=>String(s==null?'':s).replace(/[&<>"']
 let team='183',side=null,S={},timer,run=0;
 try{const t=localStorage.getItem('team');if(TEAMS[t])team=t}catch(e){}
 const day=d=>new Date(d).toLocaleDateString([],{month:'short',day:'numeric'}),pct=a=>a[1]?(100*a[0]/a[1]).toFixed(1):'–';
-const KEYS=[['Field goals','fieldGoalsMade-fieldGoalsAttempted'],['Three-pointers','threePointFieldGoalsMade-threePointFieldGoalsAttempted'],['Free throws','freeThrowsMade-freeThrowsAttempted'],['Rebounds','totalRebounds'],['Offensive rebounds','offensiveRebounds'],['Assists','assists'],['Turnovers','totalTurnovers','turnovers'],['Steals','steals'],['Blocks','blocks'],['Fouls','fouls']];
+const KEYS=[['Possessions (est.)','poss'],['Points per 100','per100'],['Field goals','fieldGoalsMade-fieldGoalsAttempted'],['Three-pointers','threePointFieldGoalsMade-threePointFieldGoalsAttempted'],['Free throws','freeThrowsMade-freeThrowsAttempted'],['Rebounds','totalRebounds'],['Offensive rebounds','offensiveRebounds'],['Assists','assists'],['Turnovers','totalTurnovers','turnovers'],['Steals','steals'],['Blocks','blocks'],['Fouls','fouls']];
 function tbl(h,rows){return'<table><thead><tr>'+h.map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((c,i)=>`<td${h[i]==='PTS'?' class="p"':''}>${E(c)}</td>`).join('')+'</tr>').join('')+'</tbody></table>'}
 function draw(){
   const g=S.game,s=S.sched;$('title').textContent=TEAMS[team]+' basketball'+(s?`, ${s.record}`:'');document.title=TEAMS[team]+' live';
@@ -83,11 +83,13 @@ function draw(){
     const mine=g.teams.findIndex(x=>x.id==team),p=g.home==null?null:Math.round(100*(mine===1?g.home:1-g.home));
     $('wpbox').innerHTML=p==null||g.state!=='in'?'':`<div id="wp"><i style="width:${p}%"></i></div><div id="wpl"><span>${E(g.teams[mine].name)} win chance ${p}%</span><span>${E(g.teams[1-mine].name)} ${100-p}%</span></div>`;
     const v=(x,k)=>x.stats[k[1]]??x.stats[k[2]];
+    const po=x=>{const q=k=>num(String(x.stats[k]||'0-0').split('-')[1]);return q('fieldGoalsMade-fieldGoalsAttempted')-num(x.stats.offensiveRebounds)+num(x.stats.totalTurnovers??x.stats.turnovers)+.475*q('freeThrowsMade-freeThrowsAttempted')};
+    const avg=(po(a)+po(h))/2;if(avg>0)for(const x of g.teams){x.stats.poss=Math.round(po(x));x.stats.per100=(100*num(x.score)/avg).toFixed(1)}
     const shot=k=>k[1].includes('-'),val=(x,k)=>{const q=String(v(x,k)??0).split('-').map(num);return shot(k)?(q[1]?100*q[0]/q[1]:0):q[0]};
     const line=k=>{const n=[val(a,k),val(h,k)],top=shot(k)?100:Math.max(...n),w=n.map(z=>top?Math.min(100,100*z/top):0),
       tag=i=>shot(k)||(w[i]<100&&top)?` <small>${Math.round(w[i])}%</small>`:'',bar=i=>`<span><i class="${g.teams[i].id==team?'me':''}" style="width:${w[i]}%"></i></span>`;
       return`<div class="cmp"><div><b>${E(v(a,k))}${tag(0)}</b><span>${k[0]}</span><b>${E(v(h,k))}${tag(1)}</b></div><div class="bars" aria-hidden="true">${bar(0)}${bar(1)}</div></div>`};
-    $('cmp').innerHTML=g.state==='pre'?'<p class="m">Stats appear at tip-off.</p>':`<div class="cmp"><div><b>${E(a.name)}</b><span></span><b>${E(h.name)}</b></div></div>`+KEYS.filter(k=>v(a,k)!=null&&v(h,k)!=null).map(line).join('')+'<p class="m">Shooting bars show percent made. For the rest, the higher team fills its bar and the other shows its share of that number.</p>';
+    $('cmp').innerHTML=g.state==='pre'?'<p class="m">Stats appear at tip-off.</p>':`<div class="cmp"><div><b>${E(a.name)}</b><span></span><b>${E(h.name)}</b></div></div>`+KEYS.filter(k=>v(a,k)!=null&&v(h,k)!=null).map(line).join('')+'<p class="m">Shooting bars show percent made. For the rest, the higher team fills its bar and the other shows its share of that number. Possessions are estimated: shots − offensive rebounds + turnovers + 0.475 × free throws attempted. Points per 100 uses the average of both teams’ possessions.</p>';
     $('plays').innerHTML=g.plays.map(p=>`<div class="row"><span>${E(p.t)}</span><span>${E(p.x)}</span><b>${E(p.s)}</b></div>`).join('')||'<p class="m">No plays yet.</p>';
     if(!g.teams.some(x=>x.id==side))side=team;
     $('tabs').innerHTML=g.teams.map(x=>`<button data-t="${E(x.id)}" aria-pressed="${x.id==side}">${E(x.name)}</button>`).join('');
