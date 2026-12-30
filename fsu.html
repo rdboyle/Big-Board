@@ -51,7 +51,7 @@ async function loadGame(gid){
   const teams=['away','home'].map(h=>{const t=c.competitors.find(x=>x.homeAway===h),bs=((j.boxscore&&j.boxscore.teams)||[]).find(x=>x.team.id==t.team.id);
     return{id:t.team.id,name:t.team.shortDisplayName||t.team.location||t.team.displayName,abbr:t.team.abbreviation,score:t.score==null?null:num(t.score),record:((t.record||[])[0]||{}).displayValue||'',halves:(t.linescores||[]).map(x=>x.displayValue),stats:Object.fromEntries(((bs&&bs.statistics)||[]).map(x=>[x.name,x.displayValue]))}});
   const w=(j.winprobability||[]).slice(-1)[0];
-  return{id:gid,date:c.date,state:st.state,detail:st.shortDetail||st.detail,teams,home:w?w.homeWinPercentage:null,box:box(j),plays:(j.plays||[]).slice(-12).reverse().map(p=>({t:(p.clock||{}).displayValue||'',x:p.text||'',s:p.scoringPlay?`${p.awayScore}-${p.homeScore}`:''}))};
+  return{id:gid,neutral:!!c.neutralSite,date:c.date,state:st.state,detail:st.shortDetail||st.detail,teams,home:w?w.homeWinPercentage:null,box:box(j),plays:(j.plays||[]).slice(-12).reverse().map(p=>({t:(p.clock||{}).displayValue||'',x:p.text||'',s:p.scoringPlay?[p.awayScore,p.homeScore]:null}))};
 }
 const att=(q,k)=>num(String(q.d[k]||'0-0').split('-')[1]),used=q=>att(q,'FG')+.475*att(q,'FT')+num(q.d.TO);
 const teamUse=b=>b.reduce((t,q)=>({u:t.u+used(q),m:t.m+num(q.d.MIN)}),{u:0,m:0});
@@ -91,19 +91,19 @@ const facts=t=>{const s=t.stats,p=k=>String(s[k]||'0-0').split('-').map(num),[fg
 function tbl(h,rows){return'<table><thead><tr>'+h.map(x=>`<th>${x}</th>`).join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((c,i)=>`<td${h[i]==='PTS'?' class="p"':''}>${E(c)}</td>`).join('')+'</tr>').join('')+'</tbody></table>'}
 function draw(){
   const g=S.game,s=S.sched;$('title').textContent=TEAMS[team]+' basketball'+(s?`, ${s.record}`:'');document.title=TEAMS[team]+' live';
-  if(g){const[a,h]=g.teams,t=x=>`<div><span class="n">${E(x.name)}</span><b>${x.score==null||g.state==='pre'?'–':E(x.score)}</b><small>${E(x.record)}${x.halves.length?' · by half '+E(x.halves.join(', ')):''}</small></div>`;
+  if(g){const home=g.teams[1].id==team,sides=home?[g.teams[1],g.teams[0]]:g.teams,[a,h]=sides,t=x=>`<div><span class="n">${E(x.name)}</span><b>${x.score==null||g.state==='pre'?'–':E(x.score)}</b><small>${g.neutral?'Neutral site':x===g.teams[1]?'Home':'Away'} · ${E(x.record)}${x.halves.length?' · by half '+E(x.halves.join(', ')):''}</small></div>`;
     $('score').innerHTML=t(a)+`<div id="clock">${E(g.state==='pre'?new Date(g.date).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):g.detail)}</div>`+t(h);
-    const mine=g.teams.findIndex(x=>x.id==team),p=g.home==null?null:Math.round(100*(mine===1?g.home:1-g.home));
-    $('wpbox').innerHTML=p==null||g.state!=='in'?'':`<div id="wp"><i style="width:${p}%"></i></div><div id="wpl"><span>${E(g.teams[mine].name)} win chance ${p}%</span><span>${E(g.teams[1-mine].name)} ${100-p}%</span></div>`;
+    const p=g.home==null?null:Math.round(100*(home?g.home:1-g.home));
+    $('wpbox').innerHTML=p==null||g.state!=='in'?'':`<div id="wp"><i style="width:${p}%"></i></div><div id="wpl"><span>${E(a.name)} win chance ${p}%</span><span>${E(h.name)} ${100-p}%</span></div>`;
     const A=facts(a),H=facts(h),avg=(A.poss+H.poss)/2;
     const line=([label,f,scale])=>{const n=[f(A,H,avg),f(H,A,avg)],top=scale||Math.max(n[0][0],n[1][0]),
-      tag=i=>n[i][2]?` <small>${E(n[i][2])}</small>`:'',bar=i=>`<span><i class="${g.teams[i].id==team?'me':''}" style="width:${top>0?Math.max(0,Math.min(100,100*n[i][0]/top)):0}%"></i></span>`;
+      tag=i=>n[i][2]?` <small>${E(n[i][2])}</small>`:'',bar=i=>`<span><i class="${sides[i].id==team?'me':''}" style="width:${top>0?Math.max(0,Math.min(100,100*n[i][0]/top)):0}%"></i></span>`;
       return`<div class="cmp"><div><b>${E(n[0][1])}${tag(0)}</b><span>${label}</span><b>${E(n[1][1])}${tag(1)}</b></div><div class="bars" aria-hidden="true">${bar(0)}${bar(1)}</div></div>`};
     $('cmp').innerHTML=g.state==='pre'||!(avg>0)?'<p class="m">Stats appear once the game is under way.</p>':`<div class="cmp"><div><b>${E(a.name)}</b><span></span><b>${E(h.name)}</b></div></div>`+GROUPS.map(([t,rows])=>`<h3>${t}</h3>`+rows.map(line).join('')).join('')+
       `<details><summary>How these are worked out</summary><p class="m">The team with the higher number fills its bar. Field goals, threes and free throws instead fill from 0 to 100% made. Small numbers beside rates are the raw counts.</p><ul class="m"><li>Possessions: shots − offensive rebounds + turnovers + 0.475 × free throws attempted. An estimate.</li><li>Points per 100: points per 100 possessions, using both teams’ average.</li><li>Effective FG%: a made three counts as 1.5 makes.</li><li>Turnover rate: turnovers per 100 possessions. Lower is better.</li><li>Offensive rebound %: share of a team’s own misses it got back.</li><li>Free throw rate: free throws attempted per 100 shots.</li><li>True shooting %: scoring efficiency including free throws.</li><li>Assist rate: share of made shots that were assisted.</li><li>Steal rate: steals per 100 opponent possessions.</li><li>Block rate: share of opponent two-point shots blocked.</li></ul></details>`;
-    $('plays').innerHTML=g.plays.map(p=>`<div class="row"><span>${E(p.t)}</span><span>${E(p.x)}</span><b>${E(p.s)}</b></div>`).join('')||'<p class="m">No plays yet.</p>';
-    if(!g.teams.some(x=>x.id==side))side=team;
-    $('tabs').innerHTML=g.teams.map(x=>`<button data-t="${E(x.id)}" aria-pressed="${x.id==side}">${E(x.name)}</button>`).join('');
+    $('plays').innerHTML=g.plays.map(p=>`<div class="row"><span>${E(p.t)}</span><span>${E(p.x)}</span><b>${p.s?E((home?[p.s[1],p.s[0]]:p.s).join('-')):''}</b></div>`).join('')||'<p class="m">No plays yet.</p>';
+    if(!sides.some(x=>x.id==side))side=team;
+    $('tabs').innerHTML=sides.map(x=>`<button data-t="${E(x.id)}" aria-pressed="${x.id==side}">${E(x.name)}</button>`).join('');
     const c=['REB','AST','STL','BLK','TO','FG','3PT','FT','PF'],U=teamUse(g.box[side]||[]),b=(g.box[side]||[]).filter(q=>num(q.d.MIN)||num(q.d.PTS));
     $('box').innerHTML=b.length?tbl(['Player','MIN','PTS','TS%','USG%',...c],b.map(q=>[q.name,q.d.MIN,q.d.PTS,trueShot(num(q.d.PTS),att(q,'FG'),att(q,'FT')),usage(used(q),num(q.d.MIN),U),...c.map(k=>q.d[k]??'')])):'<p class="m">No box score yet.</p>';}
   if(S.season){$('sn').textContent=S.season.n+' finished games with box scores';
