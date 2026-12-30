@@ -1001,16 +1001,16 @@ async function scores(lg) {
 // order of LEAGUES; within a league it is followed teams, then ranked ones, then by start time, so games hold their places.
 // Games due to start within the hour come along in soon, grouped the same way, for the page to show when it has room.
 const SPORT_NAME = { football: 'Football', basketball: 'Basketball', baseball: 'Baseball', hockey: 'Hockey', soccer: 'Soccer', volleyball: 'Volleyball' };
-const LEAGUE_TAG = { cfb: 'College', cbb: "Men's", wcbb: "Women's", cbase: 'College', csoft: 'Softball', epl: 'Premier', wsoc: "Women's", msoc: "Men's", vball: 'College' };
+const LEAGUE_TAG = { cfb: 'College', cbb: 'College men', wcbb: 'College women', cbase: 'College', csoft: 'Softball', wsoc: 'College women', msoc: 'College men', vball: 'College' }; // beside the sport's name
 async function liveNow() {
   const keys = Object.keys(LEAGUES), got = await Promise.all(keys.map((k) => allGames(k).catch(() => null))), missing = keys.filter((k, i) => !got[i]).map((k) => LEAGUES[k].name), now = Date.now();
   if (missing.length === keys.length) throw new Error('ESPN is not answering');
   const ranked = (g) => !!(g.home.rank || g.away.rank);
   const bySport = (want) => { const sports = new Map(); keys.forEach((k, i) => {
     const on = (got[i] || []).filter(want).sort((a, b) => b.mine - a.mine || ranked(b) - ranked(a) || a.t - b.t || a.id - b.id); if (!on.length) return;
-    const s = LEAGUES[k].path.split('/')[0]; if (!sports.has(s)) sports.set(s, { sport: s, name: SPORT_NAME[s], games: [] });
-    sports.get(s).games.push(...on.map((g) => ({ ...g, league: LEAGUE_TAG[k] || LEAGUES[k].name })));
-  }); return [...sports.values()]; }, count = (list) => list.reduce((n, s) => n + s.games.length, 0);
+    const s = LEAGUES[k].path.split('/')[0]; if (!sports.has(s)) sports.set(s, { sport: s, name: SPORT_NAME[s], leagues: [] });
+    sports.get(s).leagues.push({ name: LEAGUE_TAG[k] || LEAGUES[k].name, games: on });
+  }); return [...sports.values()]; }, count = (list) => list.reduce((n, s) => n + s.leagues.reduce((m, l) => m + l.games.length, 0), 0);
   // when ESPN stops answering the last scoreboard is kept, so a game that began long ago is not taken as still on
   const list = bySport((g) => g.state === 'in' && now - g.t < 10 * 3600000);
   const soon = bySport((g) => g.state === 'pre' && !g.tba && g.t - now <= 3600000 && now - g.t < 1800000); // a late start stays for half an hour

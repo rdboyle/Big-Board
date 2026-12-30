@@ -217,49 +217,53 @@ setInterval(() => document.querySelectorAll('#s-spover [data-until],.spteam [dat
 // "College Football Playoff Quarterfinal at the Rose Bowl" is too long for a box: the round, then the bowl
 const gameNote = (n) => n.replace(/^College Football Playoff (.*?)(?: Game)?(?: at the (.*))?$/, (_, a, b) => 'Playoff ' + a + (b ? ' · ' + b : '')).replace(/^NCAA (?:Men's|Women's) Basketball Championship - /, 'NCAA · ').replace(/ Presented by .*/, '');
 // ---------- everything being played now, by sport ----------
-// A band for each sport. The fewer games there are, the bigger their cards; past what the smallest size holds, the page turns.
+// A band for each sport, in which every league starts a row of its own beside its name. The fewer games there are, the bigger their cards; past what the smallest size holds, the page turns.
 // cols, then the least and most height of a card, its text sizes, and whether the clock goes beside the teams instead of above them
-const LIVE_SIZES = [{ c: 2, min: 230, max: 270, name: 58, pts: 72, sub: 30 }, { c: 3, min: 160, max: 200, name: 42, pts: 52, sub: 25 }, { c: 4, min: 124, max: 150, name: 33, pts: 40, sub: 22 }, { c: 5, min: 92, max: 122, name: 27, pts: 29, sub: 19 }, { c: 6, min: 70, max: 82, name: 27, pts: 31, sub: 20, side: true }];
+const LIVE_SIZES = [{ c: 2, min: 230, max: 270, name: 58, pts: 72, sub: 30 }, { c: 3, min: 160, max: 200, name: 42, pts: 52, sub: 25 }, { c: 4, min: 124, max: 150, name: 33, pts: 40, sub: 22 }, { c: 5, min: 92, max: 122, name: 27, pts: 29, sub: 19 }, { c: 6, min: 92, max: 110, name: 26, pts: 29, sub: 18, six: true }, { c: 6, min: 70, max: 82, name: 27, pts: 31, sub: 20, side: true }];
 const LIVE_H = 860, LIVE_GAP = 10, BAND_GAP = 24;
 let livePage = 0, liveSecs = 0, livePages = 1, liveSkips = 0;
 const onLive = () => !!SCREENS[current] && SCREENS[current][0] === 'splive' && !alertUntil;
 function liveArrive() { livePage = liveSecs = 0; if (S.live) R.live(); load('live'); }
 setInterval(() => { if (!onLive() || paused || menuAt || livePages < 2) return; if (++liveSecs % 15 === 0) { livePage++; drawLive(); } }, 1000);
 R.live = () => { drawLive(); refreshSports(); };
+// the rows of a sport's band at a size, each with games of one league only
+const liveRows = (s, z) => s.leagues.flatMap((l) => { const out = []; for (let i = 0; i < l.games.length; i += z.c) out.push({ league: l, games: l.games.slice(i, i + z.c) }); return out; });
+const liveBands = (list, z) => list.map((s) => ({ ...s, rows: liveRows(s, z) })), rowCount = (bands) => bands.reduce((n, b) => n + b.rows.length, 0);
+const liveTall = (rows, bands, h) => rows * h + (rows - bands) * LIVE_GAP + (bands - 1) * BAND_GAP;
 // the bands of each page: the largest size where everything fits on one, or else the smallest over several
 function liveLayout(sports) {
-  const rowsOf = (n, z) => Math.ceil(n / z.c), tall = (rows, bands, h) => rows * h + (rows - bands) * LIVE_GAP + (bands - 1) * BAND_GAP;
-  const all = (z) => sports.reduce((n, s) => n + rowsOf(s.games.length, z), 0), z = LIVE_SIZES.find((x) => tall(all(x), sports.length, x.min) <= LIVE_H) || LIVE_SIZES[LIVE_SIZES.length - 1];
+  const z = LIVE_SIZES.find((x) => liveTall(rowCount(liveBands(sports, x)), sports.length, x.min) <= LIVE_H) || LIVE_SIZES[LIVE_SIZES.length - 1];
   const pages = [[]]; let rows = 0;
-  for (const s of sports) for (let i = 0; i < s.games.length; i += z.c) {
+  for (const s of liveBands(sports, z)) for (const row of s.rows) {
     let pg = pages[pages.length - 1], b = pg[pg.length - 1]; const same = b && b.sport === s.sport;
-    if (pg.length && tall(rows + 1, pg.length + (same ? 0 : 1), z.min) > LIVE_H) { pages.push(pg = []); rows = 0; b = null; }
-    if (!b || b.sport !== s.sport) pg.push(b = { ...s, total: s.games.length, games: [] });
-    b.games.push(...s.games.slice(i, i + z.c)); rows++;
+    if (pg.length && liveTall(rows + 1, pg.length + (same ? 0 : 1), z.min) > LIVE_H) { pages.push(pg = []); rows = 0; b = null; }
+    if (!b || b.sport !== s.sport) pg.push(b = { ...s, rows: [] });
+    b.rows.push(row); rows++;
   }
-  const fit = (pg) => { const r = pg.reduce((n, b) => n + rowsOf(b.games.length, z), 0); return Math.min(z.max, Math.floor((LIVE_H - tall(r, pg.length, 0)) / r)); };
+  const fit = (pg) => { const r = rowCount(pg); return Math.min(z.max, Math.floor((LIVE_H - liveTall(r, pg.length, 0)) / r)); };
   return { z, pages, h: Math.min(...pages.map(fit)) }; // one height for every page, so cards don't change size as they turn
 }
 // Games starting within the hour go under a line, when the live ones leave room. Live games give up some size to make it, though never
 // below four across, and the games to come are always a size smaller. What doesn't fit is only counted.
 const SOON_HEAD = 82, SOON_MAX = 3;
 function soonLayout(d) {
-  const tall = (rows, bands, h) => rows * h + (rows - bands) * LIVE_GAP + (bands - 1) * BAND_GAP, rows = (list, z) => list.reduce((n, s) => n + Math.ceil(s.games.length / z.c), 0);
+  const tall = liveTall, rows = (list, z) => rowCount(liveBands(list, z));
   const min = d.count ? LIVE_SIZES.findIndex((z) => tall(rows(d.sports, z), d.sports.length, z.min) <= LIVE_H) : -1, none = d.count ? liveLayout(d.sports) : { z: LIVE_SIZES[0], pages: [[]], h: 0 };
   if (!d.soonCount || (d.count && min < 0)) return none;
   const used = (z) => (d.count ? tall(rows(d.sports, z), d.sports.length, z.min) : 0) + SOON_HEAD, last = Math.max(min, 2);
   let at = last, s = SOON_MAX, list = null;
   for (let i = Math.max(min, 0); i <= (d.count ? last : 0) && !list; i++) for (let k = Math.min(i + 1, SOON_MAX); k <= SOON_MAX && !list; k++) if (used(LIVE_SIZES[i]) + tall(rows(d.soon, LIVE_SIZES[k]), d.soon.length, LIVE_SIZES[k].min) <= LIVE_H) { at = i; s = k; list = d.soon; }
   const z = LIVE_SIZES[at], sz = LIVE_SIZES[s];
+  if (list) list = liveBands(list, sz);
   if (!list) { // too many to show them all: a row for each sport in turn, those with a followed team first
-    const n = new Map(), order = d.soon.slice().sort((a, b) => b.games.some((g) => g.mine) - a.games.some((g) => g.mine)); let r = 0, more = true;
-    while (more) { more = false; for (const b of order) { const k = n.get(b) || 0; if (k * sz.c >= b.games.length || used(z) + tall(r + 1, n.size + (k ? 0 : 1), sz.min) > LIVE_H) continue; n.set(b, k + 1); r++; more = true; } }
+    const n = new Map(), mine = (b) => b.leagues.some((l) => l.games.some((g) => g.mine)), order = liveBands(d.soon, sz).sort((a, b) => mine(b) - mine(a)); let r = 0, more = true;
+    while (more) { more = false; for (const b of order) { const k = n.get(b) || 0; if (k >= b.rows.length || used(z) + tall(r + 1, n.size + (k ? 0 : 1), sz.min) > LIVE_H) continue; n.set(b, k + 1); r++; more = true; } }
     if (!r) return none;
-    list = d.soon.filter((b) => n.has(b)).map((b) => ({ ...b, games: b.games.slice(0, n.get(b) * sz.c) }));
+    list = d.soon.flatMap((x) => { const b = order.find((o) => o.sport === x.sport); return n.has(b) ? [{ ...b, rows: b.rows.slice(0, n.get(b)) }] : []; });
   }
-  const share = (room, r, bands, q) => Math.min(q.max, Math.floor((room - tall(r, bands, 0)) / r)), sr = rows(list, sz), lr = rows(d.sports, z);
+  const share = (room, r, bands, q) => Math.min(q.max, Math.floor((room - tall(r, bands, 0)) / r)), sr = rowCount(list), lr = rows(d.sports, z);
   const h = d.count ? share(LIVE_H - SOON_HEAD - tall(sr, list.length, sz.min), lr, d.sports.length, z) : 0;
-  return { z, pages: [d.sports.map((b) => ({ ...b, total: b.games.length }))], h, soon: { z: sz, list, shown: rows(list, { c: 1 }), h: share(LIVE_H - SOON_HEAD - (d.count ? tall(lr, d.sports.length, h) : 0), sr, list.length, sz) } };
+  return { z, pages: [liveBands(d.sports, z)], h, soon: { z: sz, list, shown: list.reduce((n, b) => n + b.rows.reduce((m, r) => m + r.games.length, 0), 0), h: share(LIVE_H - SOON_HEAD - (d.count ? tall(lr, d.sports.length, h) : 0), sr, list.length, sz) } };
 }
 function drawLive() {
   const el = $('s-splive'), bad = failed(S.live, 'live games'); if (bad) { el.innerHTML = `<div class="tile grow">${bad}</div>`; return; }
@@ -267,8 +271,10 @@ function drawLive() {
   if (!d.count && !d.soonCount) { livePages = 1; el.innerHTML = `<div class="tile grow" style="justify-content:center;align-items:center"><div style="font-size:36px">No games on right now</div>${gone}</div>`; return; }
   const { z, pages, h, soon } = soonLayout(d); livePages = pages.length; const pg = livePage % livePages;
   const team = (t, o, g, z) => `<div class="lv-team"><i style="background:${esc(t.color || '#667')}"></i><span class="num lv-name">${t.rank ? `<small class="acc">${t.rank}</small> ` : ''}${esc(z.side ? t.abbr || t.name : t.name)}</span>${g.ball && g.ball === t.id ? '<b class="acc">●</b>' : ''}${g.state === 'pre' ? `<span class="mut lv-rec">${esc(t.record)}</span>` : `<span class="num lv-pts ${+t.score < +o.score ? 'mut' : ''}">${esc(t.score ?? '')}</span>`}</div>`;
-  const card = (g, z) => { const pre = g.state === 'pre', head = pre ? `<span>${g.t > Date.now() ? time(g.t) : 'Starting'}</span>` : `<span class="${g.redZone ? 'bad' : 'acc'}">${esc(g.detail)}</span>`; return `<div class="tile lv ${g.mine ? 'mine' : ''}"><div class="lv-top">${head}<span class="mut">${esc(pre ? [g.league, g.tv].filter(Boolean).join(' · ') : !z.side && g.down ? g.down : g.league)}</span></div><div class="lv-teams">${team(g.away, g.home, g, z)}${team(g.home, g.away, g, z)}</div></div>`; };
-  const bands = (list, z, h, say) => `<div class="lv-bands ${z.side ? 'side' : ''}" style="gap:${BAND_GAP}px;--lv-n:${z.name}px;--lv-p:${z.pts}px;--lv-s:${z.sub}px">${list.map((b) => `<div class="lv-band"><div class="lv-sport"><span class="acc">${sportIcon(b.sport, 40)}</span><div><div class="num">${esc(b.name)}</div>${say ? `<div class="mut">${b.total} on</div>` : ''}</div></div><div class="lv-grid" style="gap:${LIVE_GAP}px;grid-template-columns:repeat(${z.c},minmax(0,1fr));grid-auto-rows:${h}px">${b.games.map((g) => card(g, z)).join('')}</div></div>`).join('')}</div>`;
+  const card = (g, z) => { const pre = g.state === 'pre', head = pre ? `<span>${g.t > Date.now() ? time(g.t) : 'Starting'}</span>` : `<span class="${g.redZone ? 'bad' : 'acc'}">${esc(g.detail)}</span>`; return `<div class="tile lv ${g.mine ? 'mine' : ''}"><div class="lv-top">${head}<span class="mut">${esc(!pre && !z.side && g.down ? g.down : g.tv)}</span></div><div class="lv-teams">${team(g.away, g.home, g, z)}${team(g.home, g.away, g, z)}</div></div>`; };
+  // a league's rows share one bracket, with the league's name beside it; the sport's name stands above the first league's
+  const league = (b, l, i, z, h, say) => `<div class="lv-league"><div class="lv-side">${i ? '' : `<div class="lv-sport"><span class="acc">${sportIcon(b.sport, 34)}</span><div class="num">${esc(b.name)}</div></div>`}<div class="lv-name-row"><b class="lv-tag">${esc(l.name)}</b>${say ? `<span class="mut">${l.games.length}</span>` : ''}</div></div><div class="lv-grid" style="gap:${LIVE_GAP}px;grid-template-columns:repeat(${z.c},minmax(0,1fr));grid-auto-rows:${h}px">${b.rows.filter((r) => r.league === l).flatMap((r) => r.games).map((g) => card(g, z)).join('')}</div></div>`;
+  const bands = (list, z, h, say) => `<div class="lv-bands ${z.side ? 'side' : z.six ? 'six' : ''}" style="gap:${BAND_GAP}px;--lv-n:${z.name}px;--lv-p:${z.pts}px;--lv-s:${z.sub}px">${list.map((b) => `<div class="lv-band" style="gap:${LIVE_GAP}px">${[...new Set(b.rows.map((r) => r.league))].map((l, i) => league(b, l, i, z, h, say)).join('')}</div>`).join('')}</div>`;
   const left = soon ? d.soonCount - soon.shown : 0;
   el.innerHTML = `<div class="row between"><div class="lab ${d.count ? 'acc' : ''}">${d.count ? `Live now · ${d.count} game${d.count === 1 ? '' : 's'}` : 'No games on right now'}</div>${gone}<div class="lab">${livePages > 1 ? `${pg + 1} of ${livePages}` : ''}</div></div>
     ${d.count ? bands(pages[pg], z, h, true) : ''}${soon ? `<div class="lv-soon ${d.count ? '' : 'top'}"><span class="lab">Starting in the next hour · ${d.soonCount} game${d.soonCount === 1 ? '' : 's'}</span><span class="lab">${left ? `${left} more not shown` : ''}</span></div>${bands(soon.list, soon.z, soon.h, false)}` : ''}`;

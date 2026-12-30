@@ -164,11 +164,14 @@ body.ticker-on #glass{bottom:69px;height:4px}
 body.t-splitflap .side,body.t-sectional .side,body.t-christmas .side{--name:.8}body.t-almanac .side,body.t-eink .side{--name:.7} /* wide fonts in the smallest cards */
 #s-splive.on{flex-direction:column;gap:18px}
 .lv-bands{display:flex;flex-direction:column}
-.lv-band{display:flex;gap:20px}
-.lv-sport{width:200px;flex:none;display:flex;align-items:center;align-self:flex-start;gap:12px;padding-top:6px;line-height:1.15}
+.lv-band{display:flex;flex-direction:column}
+.lv-league{display:flex}
+.lv-side{width:208px;flex:none;display:flex;flex-direction:column;gap:3px;line-height:1.15}
+.lv-sport{display:flex;align-items:center;gap:10px}
 .lv-sport .num{font-size:calc(32px * var(--name))}
-.lv-sport .mut{font-size:22px}
-.lv-grid{flex:1;min-width:0;display:grid}
+.lv-name-row{display:flex;align-items:center;gap:10px;font-size:22px}
+.lv-tag{font:600 23px/30px 'Barlow Condensed',sans-serif;padding:0 10px;border-radius:7px;background:var(--ink);color:var(--bg);white-space:nowrap}
+.lv-grid{flex:1;min-width:0;display:grid;border-left:4px solid var(--mut);padding-left:10px} /* the bracket that holds a league together */
 .lv{padding:2px 16px;gap:1px;justify-content:center}
 .lv.mine{border:2px solid var(--acc);background:linear-gradient(rgba(var(--team-rgb),.25),rgba(var(--team-rgb),.25)),var(--tile)}
 .lv-top{display:flex;justify-content:space-between;gap:10px;font-size:var(--lv-s);line-height:1.2;white-space:nowrap}
@@ -177,6 +180,7 @@ body.t-splitflap .side,body.t-sectional .side,body.t-christmas .side{--name:.8}b
 .lv-team i{width:6px;height:calc(var(--lv-n) * .85);border-radius:3px;flex:none;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 40%,transparent)}
 .lv-team b{font-size:calc(var(--lv-s) * .8)}
 .lv-name{flex:1;min-width:0;font-size:calc(var(--lv-n) * var(--name));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-bottom:.16em;margin-bottom:-.16em}
+.six .lv-name,.six .lv-top{font-family:'Barlow Condensed',sans-serif}.six .lv-name{font-size:var(--lv-n)} /* six across with full names: too narrow for the wide themes' own fonts */
 .lv-name small{font-size:.68em}
 .lv-pts{font-size:var(--lv-p)}
 .lv-rec{font-size:var(--lv-s)}
