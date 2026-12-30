@@ -46,12 +46,32 @@ function box(j){
   }
   return o;
 }
+// Counts possessions from the play-by-play: a new one starts whenever the team with the ball changes.
+function countPoss(plays,ids){
+  const n={[ids[0]]:0,[ids[1]]:0},secs=p=>{const[a,b]=String((p.clock||{}).displayValue||'0').split(':');return b==null?+a||0:a*60+ +b};
+  const txt=p=>(p.type&&p.type.text)||'',tid=p=>p.team&&String(p.team.id),at=p=>(p.period||{}).number+'|'+(p.clock||{}).displayValue;
+  const tech=new Set(plays.filter(p=>/technical/i.test(txt(p)+' '+p.text)).map(at)),periods=[...new Set(plays.map(p=>(p.period||{}).number))];
+  for(const q of periods){
+    let have=null,ended=null,live=false;const list=plays.filter(p=>(p.period||{}).number===q);
+    const over=list.some(p=>/^End (Period|Game)/.test(txt(p)));
+    for(const p of list){
+      const t=tid(p),k=txt(p),x=p.text||'';if(!(t in n))continue;
+      const ft=/free throw/i.test(x),turn=/turnover/i.test(k),shot=/shot|dunk|layup|tip/i.test(k)&&!/block/i.test(k),off=/^Offensive Rebound/i.test(k),def=/^Defensive Rebound/i.test(k);
+      if(tech.has(at(p))&&(ft||(turn&&/^\S.* turnover$/.test(x)&&!/bad pass|lost ball|travel|\n/i.test(x))))continue;
+      if(ft||turn||shot||off){if(t!==have){n[t]++;have=t}ended=turn||(shot&&p.scoringPlay)||(ft&&p.scoringPlay&&/(\d) of \1/.test(x))?secs(p):null}
+      else if(def&&t!==have)ended=secs(p);
+    }
+    // the other team had the ball at the end but did nothing the log records
+    if(over&&have&&ended>4)n[ids.find(i=>i!==have)]++;
+  }
+  return n;
+}
 async function loadGame(gid){
   const j=await get(`/summary?event=${gid}`),c=j.header.competitions[0],st=c.status.type;
   const teams=['away','home'].map(h=>{const t=c.competitors.find(x=>x.homeAway===h),bs=((j.boxscore&&j.boxscore.teams)||[]).find(x=>x.team.id==t.team.id);
     return{id:t.team.id,name:t.team.shortDisplayName||t.team.location||t.team.displayName,abbr:t.team.abbreviation,score:t.score==null?null:num(t.score),record:((t.record||[])[0]||{}).displayValue||'',halves:(t.linescores||[]).map(x=>x.displayValue),stats:Object.fromEntries(((bs&&bs.statistics)||[]).map(x=>[x.name,x.displayValue]))}});
   const w=(j.winprobability||[]).slice(-1)[0];
-  return{id:gid,neutral:!!c.neutralSite,date:c.date,state:st.state,detail:st.shortDetail||st.detail,teams,home:w?w.homeWinPercentage:null,box:box(j),plays:(j.plays||[]).slice(-12).reverse().map(p=>({t:(p.clock||{}).displayValue||'',x:p.text||'',s:p.scoringPlay?[p.awayScore,p.homeScore]:null}))};
+  return{id:gid,neutral:!!c.neutralSite,date:c.date,state:st.state,detail:st.shortDetail||st.detail,teams,home:w?w.homeWinPercentage:null,count:(j.plays||[]).length?countPoss(j.plays,teams.map(t=>String(t.id))):null,box:box(j),plays:(j.plays||[]).slice(-12).reverse().map(p=>({t:(p.clock||{}).displayValue||'',x:p.text||'',s:p.scoringPlay?[p.awayScore,p.homeScore]:null}))};
 }
 const att=(q,k)=>num(String(q.d[k]||'0-0').split('-')[1]),used=q=>att(q,'FG')+.475*att(q,'FT')+num(q.d.TO);
 const teamUse=b=>b.reduce((t,q)=>({u:t.u+used(q),m:t.m+num(q.d.MIN)}),{u:0,m:0});
@@ -81,7 +101,7 @@ const FG='fieldGoalsMade-fieldGoalsAttempted',T3='threePointFieldGoalsMade-three
 // Each row gives [bar value, text, small text] for a team x against o. scale 100 = percent of 100; otherwise the higher team fills its bar. Last item: 'low' = lower is better, 'even' = neither side is better.
 const div=(a,b)=>b?100*a/b:0,rate=(n,d,raw)=>{const z=div(n,d);return[z,z.toFixed(1)+'%',raw==null?'':String(raw)]},made=(m,a)=>[div(m,a),m+'-'+a,Math.round(div(m,a))+'%'];
 const GROUPS=[
- ['Efficiency',[['Possessions (est.)',(x,o)=>[x.poss,String(Math.round(x.poss))],0,'even'],['Points per 100',(x,o,avg)=>[div(x.pts,avg),div(x.pts,avg).toFixed(1)]]]],
+ ['Efficiency',[['Possessions',(x,o)=>[x.poss,String(Math.round(x.poss))],0,'even'],['Points per 100',x=>[div(x.pts,x.per),div(x.pts,x.per).toFixed(1)]]]],
  ['Four factors',[['Effective FG%',x=>rate(x.fgm+.5*x.tm,x.fga)],['Turnover rate',x=>rate(x.to,x.poss,x.to),0,'low'],['Offensive rebound %',(x,o)=>rate(x.or,x.or+o.dr,x.or)],['Free throw rate',x=>rate(x.fta,x.fga,x.fta)]]],
  ['Shooting',[['True shooting %',x=>rate(x.pts,2*(x.fga+.475*x.fta))],['Field goals',x=>made(x.fgm,x.fga),100],['Three-pointers',x=>made(x.tm,x.ta),100],['Free throws',x=>made(x.ftm,x.fta),100]]],
  ['Other rates',[['Assist rate',x=>rate(x.ast,x.fgm,x.ast)],['Steal rate',(x,o)=>rate(x.stl,o.poss,x.stl)],['Block rate',(x,o)=>rate(x.blk,o.fga-o.ta,x.blk)]]],
@@ -95,13 +115,16 @@ function draw(){
     $('score').innerHTML=t(a)+`<div id="clock">${E(g.state==='pre'?new Date(g.date).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):g.detail)}</div>`+t(h);
     const p=g.home==null?null:Math.round(100*(home?g.home:1-g.home));
     $('wpbox').innerHTML=p==null||g.state!=='in'?'':`<div id="wp"><i style="width:${p}%"></i></div><div id="wpl"><span>${E(a.name)} win chance ${p}%</span><span>${E(h.name)} ${100-p}%</span></div>`;
-    const A=facts(a),H=facts(h),avg=(A.poss+H.poss)/2;
+    const A=facts(a),H=facts(h),c1=g.count&&g.count[a.id],c2=g.count&&g.count[h.id];
+    // use the counted possessions unless they are missing or far from the box-score estimate
+    const counted=c1>0&&c2>0&&Math.abs(c1-A.poss)<=7&&Math.abs(c2-H.poss)<=7,mean=(A.poss+H.poss)/2,avg=mean;
+    if(counted){A.poss=c1;H.poss=c2}A.per=counted?c1:mean;H.per=counted?c2:mean;
     const line=([label,f,scale,mode])=>{const n=[f(A,H,avg),f(H,A,avg)],top=scale||Math.max(n[0][0],n[1][0]),
       dg=n[0][0]-n[1][0],lose=i=>mode==='even'||Math.abs(dg)<1e-9?'':((mode==='low'?-dg:dg)>0)===(i===1)?' lose':'',
       tag=i=>n[i][2]?` <small>${E(n[i][2])}</small>`:'',bar=i=>`<span><i class="${sides[i].id==team?'me':''}${lose(i)}" style="width:${top>0?Math.max(0,Math.min(100,100*n[i][0]/top)):0}%"></i></span>`;
-      return`<div class="cmp"><div><b class="${lose(0)}">${E(n[0][1])}${tag(0)}</b><span>${label}</span><b class="${lose(1)}">${E(n[1][1])}${tag(1)}</b></div><div class="bars" aria-hidden="true">${bar(0)}${bar(1)}</div></div>`};
+      return`<div class="cmp"><div><b class="${lose(0)}">${E(n[0][1])}${tag(0)}</b><span>${label}${label==='Possessions'&&!counted?' (est.)':''}</span><b class="${lose(1)}">${E(n[1][1])}${tag(1)}</b></div><div class="bars" aria-hidden="true">${bar(0)}${bar(1)}</div></div>`};
     $('cmp').innerHTML=g.state==='pre'||!(avg>0)?'<p class="m">Stats appear once the game is under way.</p>':`<div class="cmp"><div><b>${E(a.name)}</b><span></span><b>${E(h.name)}</b></div></div>`+GROUPS.map(([t,rows])=>`<h3>${t}</h3>`+rows.map(line).join('')).join('')+
-      `<details><summary>How these are worked out</summary><p class="m">The better team in each stat has a bold number and a solid bar; the other is faded. The team with the higher number fills its bar. Field goals, threes and free throws instead fill from 0 to 100% made. Small numbers beside rates are the raw counts.</p><ul class="m"><li>Possessions: shots − offensive rebounds + turnovers + 0.475 × free throws attempted. An estimate.</li><li>Points per 100: points per 100 possessions, using both teams’ average.</li><li>Effective FG%: a made three counts as 1.5 makes.</li><li>Turnover rate: turnovers per 100 possessions. </li><li>Offensive rebound %: share of a team’s own misses it got back.</li><li>Free throw rate: free throws attempted per 100 shots.</li><li>True shooting %: scoring efficiency including free throws.</li><li>Assist rate: share of made shots that were assisted.</li><li>Steal rate: steals per 100 opponent possessions.</li><li>Block rate: share of opponent two-point shots blocked.</li></ul></details>`;
+      `<details><summary>How these are worked out</summary><p class="m">The better team in each stat has a bold number and a solid bar; the other is faded. The team with the higher number fills its bar. Field goals, threes and free throws instead fill from 0 to 100% made. Small numbers beside rates are the raw counts.</p><ul class="m"><li>Possessions: ${counted?'counted from the play-by-play. A new one starts each time the ball changes hands, and technical fouls are skipped. It can be off by one or two when ESPN misses a play.':'estimated as shots − offensive rebounds + turnovers + 0.475 × free throws attempted, because the play-by-play count isn’t usable for this game.'}</li><li>Points per 100: points per 100 possessions.</li><li>Effective FG%: a made three counts as 1.5 makes.</li><li>Turnover rate: turnovers per 100 possessions. </li><li>Offensive rebound %: share of a team’s own misses it got back.</li><li>Free throw rate: free throws attempted per 100 shots.</li><li>True shooting %: scoring efficiency including free throws.</li><li>Assist rate: share of made shots that were assisted.</li><li>Steal rate: steals per 100 opponent possessions.</li><li>Block rate: share of opponent two-point shots blocked.</li></ul></details>`;
     $('plays').innerHTML=g.plays.map(p=>`<div class="row"><span>${E(p.t)}</span><span>${E(p.x)}</span><b>${p.s?E((home?[p.s[1],p.s[0]]:p.s).join('-')):''}</b></div>`).join('')||'<p class="m">No plays yet.</p>';
     if(!sides.some(x=>x.id==side))side=team;
     $('tabs').innerHTML=sides.map(x=>`<button data-t="${E(x.id)}" aria-pressed="${x.id==side}">${E(x.name)}</button>`).join('');
