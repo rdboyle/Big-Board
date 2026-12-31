@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.21
+
+- Home, bottom middle: **Where you're headed** shows the places on your calendars in the next 30 days, with the weather there now and for each day of the stay. Days past the forecast show what is usual for the date until it arrives. The next two trips show their days, and later ones are named with their dates. It says so when a calendar can't be read or a place can't be found
+- Home, bottom right: the weather now at up to five places picked under Elsewhere, with today's sky, high, low and chance of rain
+- Home no longer has the lake gauge or the upcoming games. The lake is on the Water page, and games are on the sports pages
+
 ## 0.4.20
 
 - Forecast: the last of the 7 days no longer loses its low after midnight, and today's high stays up in the evening, on Home and for the places under Elsewhere. A day with only a high or a low has an empty bar, and days that are already over are left out
