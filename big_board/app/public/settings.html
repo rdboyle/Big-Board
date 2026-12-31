@@ -106,7 +106,7 @@ function draw() {
     <label><span>Channel to start on</span><select data-k="startChannel">${D.channels.map(([k, n]) => `<option value="${k}" ${D.startChannel === k ? 'selected' : ''}>${n}</option>`).join('')}</select><small>Plane alerts only show on Main.</small></label></section>
   <section id="home"><h2>Home</h2><p>Sets the forecast, the alerts, and the center of the plane and radar maps.</p><div class="box">${f('home.name', 'Name', D.home.name)}<div class="two">${f('home.lat', 'Latitude', D.home.lat ?? '', { attr: 'inputmode="text"', note: D.addon ? 'Clear both to use your Home Assistant location.' : '' })}${f('home.lon', 'Longitude', D.home.lon ?? '', { attr: 'inputmode="text"' })}${f('home.station', 'Airport', D.home.station, { note: 'Blank picks the nearest.' })}${f('climateStation', 'Climate records', D.climateStation, { note: 'For normals and records, like TLH.' })}</div></div></section>
   <section id="station"><h2>Weather station</h2><p>A Davis station through WeatherLink. Adds Today, Month, Wind and Water.</p><div class="box">${f('weatherlink.apiKey', 'API key', '', { type: 'password', attr: `placeholder="${D.weatherlink.hasKey ? 'Saved. Type a new one to replace it' : ''}"` })}${f('weatherlink.apiSecret', 'API secret', '', { type: 'password', attr: `placeholder="${D.weatherlink.hasSecret ? 'Saved. Type a new one to replace it' : ''}"` })}${f('weatherlink.stationId', 'Station number', D.weatherlink.stationId, { note: 'Blank uses your first station.' })}</div></section>
-  <section id="water"><h2>Lake and tides</h2><div class="box">${[['lake', 'l1', '', 'Your lake or river', 'name', 'gauge', ''], ['', 'l2', 'margin-top:14px', 'Second lake', 'nearName', 'nearGauge', 'Optional. One close by, drawn over the first. It fills in when the first gauge stops reporting.']].map(([, id, st, t, n, g, note]) => `<div class="find" style="margin:0 0 14px;${st}"><span class="l">${t}</span>${note ? `<p style="margin:0 0 8px">${note}</p>` : ''}<input type="text" id="${id}q" placeholder="Search by lake name, town or address" aria-label="Search gauges for ${t.toLowerCase()}" autocomplete="off"><div class="res" id="${id}r" hidden></div></div><div class="two">${f('lake.' + n, 'Name on the board', D.lake ? D.lake[n] : '')}${f('lake.' + g, 'Gauge', D.lake ? D.lake[g] : '', { note: 'Filled in by the search. Clear it to remove the lake.' })}</div>${id === 'l2' && D.nearStatus ? `<p id="l2s" class="${D.nearStatus.ok === false ? 'bad' : ''}" style="margin:12px 0 0">${esc(D.nearStatus.text)}</p>` : ''}`).join('')}</div>
+  <section id="water"><h2>Lake and tides</h2><div class="box">${[['lake', 'l1', '', 'Your lake or river', 'name', 'gauge', ''], ['', 'l2', 'margin-top:14px', 'Second lake', 'nearName', 'nearGauge', 'Optional. One close by, drawn over the first. It fills in when the first gauge stops reporting.']].map(([, id, st, t, n, g, note]) => `<div class="find" style="margin:0 0 14px;${st}"><span class="l">${t}</span>${note ? `<p style="margin:0 0 8px">${note}</p>` : ''}<input type="text" id="${id}q" placeholder="Search by lake name, town or address" aria-label="Search gauges for ${t.toLowerCase()}" autocomplete="off"><div class="res" id="${id}r" hidden></div></div><div class="two">${f('lake.' + n, 'Name on the board', D.lake ? D.lake[n] : '')}${f('lake.' + g, 'Gauge', D.lake ? D.lake[g] : '', { note: 'Filled in by the search. Clear it to remove the lake.' })}</div>${id === 'l2' && D.lake && (D.lake.nearGauge || D.lake.nearName) ? '<p id="l2s" role="status" style="margin:12px 0 0">Checking whether it is on the board…</p>' : ''}`).join('')}</div>
     <h3>Tide stations</h3><p>The marked one also shows on Home.</p><div class="box"><div id="tides"></div><div class="find"><input type="text" id="wq" placeholder="Search tide stations, nearest first" aria-label="Search tide stations" autocomplete="off"><div class="res" id="wr" hidden></div></div></div>
     <h3>Tidal currents</h3><p>The flow arrows on the Tides map. Leave this empty to have inlets and passes picked for you.</p><div class="box"><div id="currents"></div><div class="find"><input type="text" id="uq" placeholder="Search current stations, nearest first" aria-label="Search current stations" autocomplete="off"><div class="res" id="ur" hidden></div></div></div></section>
   <section id="places"><h2>Places and clocks</h2><h3>Weather elsewhere</h3><div class="box"><div id="else"></div><div class="find"><input type="text" id="pq" placeholder="Search a town, place or street address" aria-label="Search places and addresses" autocomplete="off"><div class="res" id="pr" hidden></div></div>
@@ -119,7 +119,19 @@ function draw() {
   <section id="space"><h2>Space</h2><p>Launches from these places lead the Space page and are followed closely in the last hour.</p><div class="box"><div class="chips" id="lsites">${D.launchSiteNames.map(([k, n]) => `<label><input type="checkbox" value="${k}" ${D.launchSites.includes(k) ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div></div></section>
   ${D.addon ? '<p>Settings saved here replace the ones on the Configuration tab.</p>' : ''}${D.changed.length ? `<button class="x" id="reset" style="padding-left:0">Undo everything changed on this page</button>` : ''}
   </main>`;
-  lists(); wire(); view();
+  lists(); wire(); view(); later();
+}
+// The second lake's note and which teams are the top team's can wait on other sites, so they fill in once the page is up.
+// Saving loads the settings again: an answer to the ones before is dropped.
+async function later() {
+  const mine = D, team = D.sportsTeamId;
+  get('api/settings/top').then((t) => { if (D === mine && D.sportsTeamId === team && !D.topTeams) { D.topTeams = t; followed(); } }).catch(() => {});
+  for (let i = 0; i < 12 && D === mine && $('l2s'); i++) {
+    let s; try { s = await get('api/settings/near'); } catch (e) { s = { ok: false, text: 'Couldn’t check whether it is on the board.' }; }
+    const p = $('l2s'); if (D !== mine || !p) return;
+    if (!s) return p.remove();
+    p.textContent = s.text; p.className = s.ok === false ? 'bad' : ''; if (s.ok !== null) return;
+  }
 }
 // Theme has the page to itself; the other sections share one long page.
 function view() { const own = location.hash === '#theme'; $('app').classList.toggle('own', own); for (const a of document.querySelectorAll('nav a')) a.setAttribute('aria-current', own && a.hash === '#theme' ? 'page' : 'false'); }
@@ -127,14 +139,17 @@ addEventListener('hashchange', () => { if (!D) return; view(); const s = documen
 const item = (color, t, small, extra, key, i) => `<div class="item">${color === null ? '' : `<i class="dot" style="background:${esc(color || '#556')}"></i>`}<div class="t">${esc(t)}${small ? `<small>${esc(small)}</small>` : ''}</div>${extra || ''}<button class="x" data-rm="${key}" data-i="${i}" aria-label="Remove ${esc(t)}">Remove</button></div>`;
 // a row whose name can be typed over
 const named = (key, i, t, small, extra) => item(null, t, small, extra, key, i).replace(`<div class="t">${esc(t)}`, () => `<div class="t"><input type="text" class="nm" data-nm="${key}" data-i="${i}" value="${esc(t)}" maxlength="${key === 'worldClock' ? 30 : 40}" aria-label="Name for ${esc(t)}" autocomplete="off">`);
+function followed() {
+  const lg = Object.fromEntries(D.leagues);
+  const rows = D.follows.map((t, i) => [(D.topTeams || []).includes(t.league + t.id), item(t.color, t.name, lg[t.league], '', 'follows', i)]), group = (n, top) => { const r = rows.filter((x) => x[0] === top); return r.length ? `<span class="l" style="margin:${top ? 0 : 22}px 0 5px">${esc(n)}</span>` + r.map((x) => x[1]).join('') : ''; };
+  $('follows').innerHTML = (rows.some((x) => x[0]) ? group(`★ ${D.sportsShortName || D.sportsTeamName || 'Top team'} overview`, true) + group('Watch list', false) : rows.map((x) => x[1]).join('')) || '<p style="margin:0">No teams yet. Search below to add one.</p>';
+}
 function lists() {
   for (const k of ['jets', 'rare']) { const L = D.watch[k + 'Types'], own = D.builtIn[k];
     $(k + 's').innerHTML = L.map((x, i) => [D.typeNames[x] || x, x, i]).sort((a, b) => a[0].localeCompare(b[0], 'en', { numeric: true })).map(([n, x, i]) => `<span class="tag">${esc(n)}<button type="button" data-t="${i}" aria-label="Remove ${esc(n)}">×</button></span>`).join('');
     $(k + 'reset').hidden = L.length === own.length && own.every((x) => L.includes(x)); }
   $('watched').innerHTML = D.watch.list.map((x, i) => item(null, D.typeNames[x] || x, D.typeNames[x] ? 'Every one of this type · ' + x : 'Tail number or start of a callsign', '', 'watched', i)).join('');
-  const lg = Object.fromEntries(D.leagues);
-  const rows = D.follows.map((t, i) => [D.topTeams.includes(t.league + t.id), item(t.color, t.name, lg[t.league], '', 'follows', i)]), group = (n, top) => { const r = rows.filter((x) => x[0] === top); return r.length ? `<span class="l" style="margin:${top ? 0 : 22}px 0 5px">${esc(n)}</span>` + r.map((x) => x[1]).join('') : ''; };
-  $('follows').innerHTML = (rows.some((x) => x[0]) ? group(`★ ${D.sportsShortName || D.sportsTeamName || 'Top team'} overview`, true) + group('Watch list', false) : rows.map((x) => x[1]).join('')) || '<p style="margin:0">No teams yet. Search below to add one.</p>';
+  followed();
   $('tides').innerHTML = D.tideStations.map((t, i) => named('tideStations', i, t.name || t.id, t.id, `<label style="margin:0;display:flex;gap:8px;align-items:center"><input class="c" type="radio" name="ht" value="${esc(t.id)}" ${t.id === D.homeTideStation ? 'checked' : ''} style="accent-color:var(--acc);width:20px;height:20px"><span style="margin:0;color:var(--mut)">Home</span></label>`)).join('');
   $('currents').innerHTML = D.currentStations.map((t, i) => item(null, t.name, t.id, '', 'currentStations', i)).join('');
   $('else').innerHTML = D.elsewhere.map((p, i) => named('elsewhere', i, p.name, `${p.lat}, ${p.lon}`)).join('');
@@ -199,7 +214,7 @@ async function send(method) {
   try {
     const r = await fetch('api/settings', { method, headers: { 'Content-Type': 'application/json', 'X-Big-Board': '1' }, body: method === 'POST' ? JSON.stringify(out) : undefined }), j = await r.json();
     if (!r.ok) throw new Error(j.error || 'Not saved');
-    dirty.clear(); D = await get('api/settings'); const y = scrollY; draw(); scrollTo(0, y);
+    dirty.clear(); const was = D; D = await get('api/settings'); if (was.sportsTeamId === D.sportsTeamId) D.topTeams = was.topTeams; const y = scrollY; draw(); scrollTo(0, y);
     $('msg').className = 'm ' + (!j.setupError ? 'good' : j.setupKind === 'wait' ? '' : 'bad'); $('msg').textContent = j.setupError ? 'Saved, but ' + setupText(j) : 'Saved. The board will update in a few seconds.';
   } catch (e) { $('save').disabled = false; $('msg').className = 'm bad'; $('msg').textContent = e.message; }
 }
