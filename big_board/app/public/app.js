@@ -5,7 +5,7 @@ const S = {};            // latest data per feed
 let CFG = null;
 // The chance of rain has its own column, so the wording that repeats it is dropped to keep the text short.
 const shortSky = (t) => (t || '').replace(/\b(Slight Chance|Chance|Likely|Isolated|Scattered)\b ?/g, '').replace(/Thunderstorms/g, 'T-storms').replace(/ And /g, ' and ').replace(/ then /g, ', then ').replace(/\s+/g, ' ').trim();
-const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['splive', 'Live'], ['spover', 'Overview'], ['spteam', 'In season'], ['spwatch', 'Watch list'], ['sports', 'Sports']];
+const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['splive', 'Live'], ['spover', 'Overview'], ['spteam', 'In season'], ['spgame', 'Game'], ['spwatch', 'Watch list'], ['sports', 'Sports']];
 let SCREENS = ALL_SCREENS, SCREENS_MAIN = ALL_SCREENS; // SCREENS is the channel on now; see channels.js
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
@@ -1318,7 +1318,7 @@ function gear() { if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<
     setInterval(async () => { try { const c = await (await fetch('api/config')).json(); if (c.setup.done || c.rev !== CFG.rev) location.reload(); else setupScreen(c.setup); } catch (e) { /* the server is restarting */ } }, 5000);
     return;
   }
-  SCREENS = ALL_SCREENS.filter((x) => CFG.screens.includes(x[0])).map((x) => (x[0] === 'sports' ? [x[0], CFG.sports.short] : x[0] === 'lake' ? [x[0], 'Water'] : x));
+  SCREENS = ALL_SCREENS.filter((x) => CFG.screens.includes(x[0])).map((x) => (x[0] === 'sports' ? [x[0], CFG.sports.short] : x[0] === 'lake' ? [x[0], 'Water'] : x[0] === 'spgame' ? [x[0], gameName()] : x));
   SCREENS_MAIN = SCREENS; buildChannels();
   // the METARs map's base: satellite (dark), or a light chart-style or sectional map
   if (CFG.metarMap !== 'satellite') { for (const id of ['m-cats', 'm-delays']) { const m = $(id); m.classList.add('light', 'm-' + CFG.metarMap); m.querySelector('img.dim').src = 'img/base-us-' + CFG.metarMap; m.insertAdjacentHTML('beforeend', '<div class="credit">Map: Esri, US National Park Service</div>'); } }
