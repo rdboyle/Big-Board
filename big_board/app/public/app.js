@@ -803,12 +803,12 @@ const R = {
       est.push([{ t: A.t, ft: A.ft }, ...fill, { t: B.t, ft: B.ft }]);
     }
     const LE = est.length ? L.concat(...est).sort((x, y) => Date.parse(x.t) - Date.parse(y.t)) : L; // the readings with the sketched parts put in
-    const shown = W7.concat(N7).map((x) => inch(x.ft)); if (!shown.length) shown.push(inch(last.ft));
-    const lo = Math.min(...shown) - 0.6, hi = Math.max(...shown) + 0.6;
+    // The small chart on Home leaves the second lake out, so its scale fits this lake's own rise and fall.
+    const extent = (pts) => { const v = pts.map((x) => inch(x.ft)); if (!v.length) v.push(inch(last.ft)); return [Math.min(...v) - 0.6, Math.max(...v) + 0.6]; };
     // One column per calendar day: that day's rain hangs from the top of its column, and the
     // lake line runs through the same columns underneath, so rain and rise line up by day.
     const chart = (W, H, pad) => {
-      const big = W > 400, colW = (W - pad * 2) / 7, X = (t) => pad + (t - t0) / (7 * 86400000) * (W - pad * 2), Y = (v) => H - pad - (v - lo) / (hi - lo) * (H * (big ? 0.36 : 0.45));
+      const big = W > 400, [lo, hi] = extent(big ? W7.concat(N7) : LE.filter((p) => Date.parse(p.t) >= t0)), colW = (W - pad * 2) / 7, X = (t) => pad + (t - t0) / (7 * 86400000) * (W - pad * 2), Y = (v) => H - pad - (v - lo) / (hi - lo) * (H * (big ? 0.36 : 0.45));
       const rainBy = {}; d.rain.forEach((r) => { rainBy[r.date] = r.inches; });
       // how far the lake moved within each day, midnight to midnight (today: midnight to now)
       const at = (ms, src) => { if (!src.length) return null; const q = src.reduce((a, b) => (Math.abs(Date.parse(b.t) - ms) < Math.abs(Date.parse(a.t) - ms) ? b : a)); return Math.abs(Date.parse(q.t) - ms) < 3 * 3600000 ? q.ft : null; };
@@ -830,7 +830,7 @@ const R = {
       cols += `<path d="M${pad} ${pad + rainH}H${W - pad}" stroke="var(--mut)" stroke-width="${big ? 2 : 1}"/>`;
       let grid = ''; if (big) { const a = base + lo / 12, b = base + hi / 12, stp = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((x) => (b - a) / x <= 4) || 10; for (let k = Math.ceil(a / stp); k * stp <= b; k++) { const y = Y(inch(k * stp)); grid += `<path d="M${pad} ${y}H${W - pad}" stroke="var(--line)"/><text x="${pad - 8}" y="${y + 8}" text-anchor="end" font-size="21" fill="var(--acc)">${(k * stp).toFixed(stp < 0.1 ? 2 : 1)}</text>${N7.length ? `<text x="${W - pad + 8}" y="${y + 8}" font-size="21" fill="var(--near)">${(k * stp - nOff).toFixed(stp < 0.1 ? 2 : nDp)}</text>` : ''}`; } }
       const path = (src) => src.map((p, i) => (i && Date.parse(p.t) - Date.parse(src[i - 1].t) < 12 * 3600000 ? 'L' : 'M') + X(Date.parse(p.t)).toFixed(1) + ' ' + Y(inch(p.ft)).toFixed(1)).join('');
-      const line = path(W7), nLine = N7.length ? `<path d="${path(N7)}" fill="none" stroke="var(--near)" stroke-width="${big ? 4 : 3}" stroke-linejoin="round"/>` : '';
+      const line = path(W7), nLine = big && N7.length ? `<path d="${path(N7)}" fill="none" stroke="var(--near)" stroke-width="4" stroke-linejoin="round"/>` : '';
       return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%" role="img" aria-label="Rain for each of the last seven days above the lake level for the same days, both in inches">${cols}${grid}${nLine}${est.map((q) => q.filter((p) => Date.parse(p.t) >= t0)).filter((q) => q.length > 1).map((q) => `<path d="${path(q)}" fill="none" stroke="var(--acc)" stroke-width="${big ? 4 : 3}" stroke-dasharray="${big ? '4 9' : '3 5'}"/>`).join('')}<path d="${line}" fill="none" stroke="var(--acc)" stroke-width="${big ? 5 : 4}" stroke-linejoin="round"/></svg>`;
     };
     // Where the lake is now (the line across) against its average for the last year, 6 months and 30 days. The 12-month average
