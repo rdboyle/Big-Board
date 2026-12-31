@@ -5,7 +5,7 @@ const S = {};            // latest data per feed
 let CFG = null;
 // The chance of rain has its own column, so the wording that repeats it is dropped to keep the text short.
 const shortSky = (t) => (t || '').replace(/\b(Slight Chance|Chance|Likely|Isolated|Scattered)\b ?/g, '').replace(/Thunderstorms/g, 'T-storms').replace(/ And /g, ' and ').replace(/ then /g, ', then ').replace(/\s+/g, ' ').trim();
-const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['splive', 'Live'], ['spover', 'Overview'], ['spteam', 'In season'], ['spgame', 'Game'], ['spwatch', 'Watch list'], ['sports', 'Sports']];
+const ALL_SCREENS = [['home', 'Home'], ['planes', 'Planes'], ['cats', 'METARs'], ['delays', 'Delays'], ['space', 'Space'], ['radar', 'Radar'], ['today', 'Today'], ['wx', 'Month'], ['wx2', 'Wind'], ['lake', 'Water'], ['tides', 'Tides'], ['snow', 'Snow'], ['snow2', 'Snow watch'], ['splive', 'Live'], ['spover', 'Overview'], ['spteam', 'In season'], ['spgame', 'Game'], ['spwatch', 'Watch list'], ['sports', 'Sports']];
 let SCREENS = ALL_SCREENS, SCREENS_MAIN = ALL_SCREENS; // SCREENS is the channel on now; see channels.js
 const THEMES = ['dark', 'sectional', 'almanac', 'eink', 'splitflap', 'christmas'];
 let current = 0, paused = false, alertUntil = 0;
@@ -1130,6 +1130,47 @@ const R = {
       return `<div class="tr">${top}<div class="tr-cols">${days.map((x) => `<div class="${x.usual ? 'usual' : ''}"><span>${day(x)}</span><span class="num">${dash(x.hi, '°')} <small class="mut">${dash(x.lo, '°')}</small></span><span class="${x.usual ? 'mut' : 'tr-pop'}">${x.usual ? 'usual' : x.pop ? x.pop + '%' : ''}</span></div>`).join('')}</div></div>`;
     }).join('') + (later.length ? `<div class="mut cut push" style="font-size:20px;white-space:nowrap">Then ${later.map((t) => `${esc(t.name)} ${span(t)}`).join(' · ')}</div>` : one || !trouble ? starred(full) : '') + (one ? trouble : '');
   },
+  // Snow: a row for each ski area picked in settings, with what is on the ground and 15 days of forecast, and lists of where the most snow is.
+  // Watched places take the rows that trips leave free, or a page of their own.
+  snow() {
+    const d = S.snow, el = $('s-snow'), el2 = $('s-snow2'), bad = failed(d, 'snow report'); if (bad) { el.innerHTML = el2.innerHTML = `<div class="tile grow">${bad}</div>`; return; }
+    const at = (x) => new Date(x + 'T12:00'), md = (x) => at(x).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), today = todayKey();
+    const amt = (v) => (v == null ? '–' : v > 0 && v < 1 ? '<1' : Math.round(v)), inch = (v) => `${amt(v)}<small>in</small>`;
+    const T = d.trips.filter((t) => !t.to || t.to >= today), rows = [...T.slice(0, 4), ...d.watch], later = T.slice(4);
+    const wait = (t) => { const k = Math.round((at(t.from) - at(today)) / 86400000); return k <= 0 ? 'there now' : k === 1 ? 'tomorrow' : `in ${k} days`; };
+    const top = (l) => Math.max(6, ...l.flatMap((t) => [...(t.days || []), ...(t.past || [])].map((x) => x.snow || 0))), sum = (l) => l.reduce((n, x) => n + x.snow, 0);
+    // the 7 days before today, then a line, then today and the 14 days after it
+    const plot = (t, most, W, H) => {
+      const D = (t.days || []).filter((x) => x.date >= t.today).slice(0, 15), P = t.past || []; if (!D.length) return null;
+      const base = H - 46, room = base - 26, cw = W / 22, X0 = 7 * cw, on = (x) => t.from && x.date >= t.from && x.date <= t.to, mine = D.filter(on), whole = mine.length && mine[mine.length - 1].date === t.to;
+      const tall = (v) => (v < 0.1 ? 0 : Math.max(3, v / most * room)), num = (x, y, v) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="21" font-weight="600" fill="var(--ink)">${v}</text>`;
+      const col = (x, X, kind) => { const h = tall(x.snow || 0), y = base - h; return `${on(x) ? `<rect x="${X}" y="0" width="${cw + 0.5}" height="${H}" fill="var(--acc)" opacity=".16"/>` : ''}${h ? `<rect class="sn-${kind}" x="${X + 4}" y="${y}" width="${cw - 8}" height="${h}" rx="3"/>` : ''}${x.snow >= 0.5 ? num(X + cw / 2, y - 6, amt(x.snow)) : ''}<text x="${X + cw / 2}" y="${H - 26}" text-anchor="middle" font-size="17" fill="var(--mut)">${dayName(x.date + 'T12:00').slice(0, 2)}</text><text x="${X + cw / 2}" y="${H - 6}" text-anchor="middle" font-size="19" ${on(x) ? 'font-weight="600" fill="var(--acc)"' : 'fill="var(--mut)"'}>${+x.date.slice(8)}</text>`; };
+      // a resort's total for days it didn't give one by one is a single block as wide as those days
+      let lump = ''; if (t.lump) { const i = P.map((x, k) => (x.snow == null && x.date >= t.lump.from && x.date <= t.lump.to ? k : -1)).filter((k) => k >= 0); if (i.length) { const h = tall(t.lump.snow / t.lump.days), L = i[0] * cw + 4, w = (i[i.length - 1] + 1) * cw - 4 - L; lump = `${h ? `<rect class="sn-past" x="${L}" y="${base - h}" width="${w}" height="${h}" rx="3"/>` : ''}<text x="${L + w / 2}" y="${base - 6 - h}" text-anchor="middle" font-size="21" fill="var(--ink)"><tspan font-weight="600">${amt(t.lump.snow)}</tspan> in ${t.lump.days} days</text>`; } }
+      return { D, mine, whole, X0, svg: `<svg viewBox="0 0 ${W} ${H}"><path d="M0 ${base + 0.5}H${W}" stroke="var(--line)"/>${P.map((x, i) => col(x, i * cw, t.estimated ? 'guess' : 'past')).join('')}${lump}${D.map((x, i) => col(x, X0 + i * cw, 'next')).join('')}<path d="M${X0} 0V${H}" stroke="var(--ink)" stroke-width="3"/></svg>` };
+    };
+    const most = top(rows), chart = (t) => {
+      const c = plot(t, most, 704, 150); if (!c) return '<div class="err">The snow forecast is not answering</div>'; const { D, mine, whole } = c;
+      return `<div class="sn-sum"><span class="mut" style="width:${7 / 22 * 100}%">${t.estimated ? 'Past, estimated' : 'Past 7 days'}</span><span>Next 7 days <b class="num">${amt(sum(D.slice(0, 7)))} in</b></span>${mine.length ? `<span class="acc">${whole ? 'Your days' : `Your first ${mine.length > 1 ? mine.length + ' days' : 'day'}`} <b class="num">${amt(sum(mine))} in</b></span>` : ''}</div>${c.svg}`;
+    };
+    const ground = (n) => {
+      if (!n) return '<div class="sn-now"><div class="mut" style="font-size:22px">No snow depth to read here, only the forecast</div></div>';
+      const facts = n.kind === 'report' ? [n.lifts != null ? `${n.lifts} of ${n.liftsAll} lifts` : '', n.runs != null ? `${n.runs} of ${n.runsAll} runs` : ''] : [n.normal != null ? `Snowpack ${n.normal}% of normal` : ''];
+      return `<div class="sn-now"><div class="sn-nums"><div><b class="num big">${inch(n.depth)}</b><span class="mut">on the ground</span></div><div><b class="num">${inch(n.day)}</b><span class="mut">24 hours</span></div><div><b class="num">${inch(n.week)}</b><span class="mut">7 days</span></div></div><div class="cut">${facts.filter(Boolean).join(' · ')}</div><div class="mut" style="white-space:normal;line-height:1.15">${n.kind === 'report' ? 'Resort report' : `At ${esc(n.name)}, ${n.miles < 1 ? '' : n.miles + ' mi, '}${n.ft.toLocaleString()} ft`}${n.date === today ? '' : ' · ' + md(n.date)}</div></div>`;
+    };
+    const trip = (t) => `<div class="tile sn-trip"><div class="sn-who"><div class="num">${esc(t.name)}</div><div class="mut">${esc(t.region)} · ${t.ft.toLocaleString()} ft</div>${t.from ? `<div><span class="acc">${t.from === t.to ? md(t.from) : `${md(t.from)}–${t.from.slice(0, 7) === t.to.slice(0, 7) ? +t.to.slice(8) : md(t.to)}`}</span></div><div>${wait(t)}</div>` : d.watch.includes(t) && T.length ? '<div>Watching</div>' : ''}</div>${ground(t.now)}<div class="sn-fc">${chart(t)}</div></div>`;
+    const ids = new Set([...T, ...d.watch, ...d.watch2].map((t) => t.id)), list = (title, L, n, none) => `<div class="card"><div class="lab">${title}</div>${!L ? '<div class="err">Not answering right now</div>' : L.length ? L.slice(0, n).map((x) => `<div class="sn-row"><span class="cut ${ids.has(x.id) ? 'acc' : ''}">${esc(x.name)} <small class="mut">${esc(x.region)}${x.near ? ' · near ' + esc(x.near) : ''}</small></span><b class="num">${Math.round(x.v)} in</b></div>`).join('') : `<div class="err">${none}</div>`}</div>`;
+    el.innerHTML = `<div class="sn-main">${rows.map(trip).join('') || '<div class="tile grow"><div class="mut">No trips ahead. Pick places under Snow in Settings.</div></div>'}${later.length ? `<div class="mut cut" style="font-size:22px;white-space:nowrap">Then ${later.map((t) => esc(t.name) + (t.from ? ' ' + md(t.from) : '')).join(' · ')}</div>` : ''}</div>
+      <aside>${list('Most on the way · 7 days', d.coming, 6, 'No ski area has an inch coming')}${list('Most new snow · past 7 days', d.fresh, 5, 'No new snow measured')}${list('Deepest in the US now', d.deep, 5, 'No snow measured')}<div class="mut sn-src">On the way: forecast for ski areas worldwide, from Open-Meteo. New and deepest: measured at USDA mountain stations.</div></aside>`;
+    // the second page: a card for each watched place, two across once there are more than three, with its numbers over its chart
+    const W2 = d.watch2, across = W2.length > 3 ? 2 : 1, lines = Math.max(across, Math.ceil(W2.length / across)), most2 = top(W2), tall2 = across > 1 ? { 2: 340, 3: 224 }[lines] || 142 : lines > 2 ? 134 : 220;
+    const card = (t) => {
+      const c = plot(t, most2, across > 1 ? 870 : 1210, tall2), n = t.now, fell = (t.past || []).reduce((s, x) => s + (x.snow || 0), 0), fig = (v, l) => `<div><b class="num">${v}</b><span class="mut">${l}</span></div>`;
+      const from = !n ? '' : n.kind === 'report' ? 'resort report' : `at ${esc(n.name)}${n.miles < 1 ? '' : `, ${n.miles} mi`}`;
+      return `<div class="tile sn-card"><div class="sn-top"><div class="sn-id"><div class="num cut">${esc(t.name)}</div><div class="mut cut">${[esc(t.region), `${t.ft.toLocaleString()} ft`, from].filter(Boolean).join(' · ')}</div></div>${n ? fig(inch(n.depth), 'on the ground') : ''}${fig((n ? '' : '≈') + inch(n && n.week != null ? n.week : fell), 'past 7 days')}${c ? fig(inch(sum(c.D.slice(0, 7))), 'next 7 days') : ''}</div>${c ? c.svg : '<div class="err">The snow forecast is not answering</div>'}</div>`;
+    };
+    el2.classList.toggle('wide', across < 2); el2.style.gridTemplate = `repeat(${lines},minmax(0,1fr)) / repeat(${across},minmax(0,1fr))`; el2.innerHTML = W2.map(card).join('');
+  },
   games() { R.ticker(); R.fsuScreen(); },
   // The bottom line: a bar across every screen while a followed game is live. One game scrolls its extras; two sit side by side.
   ticker() {
@@ -1334,7 +1375,7 @@ function gear() { if (CFG.canEdit) $('stage').insertAdjacentHTML('beforeend', '<
   flipTotal = remaining = screenMs(SCREENS[current][0]); show(); tick(); onTheSecond(tick);
   startChannels(); startTouchBar();
   every('weather', CFG.hasStation ? 30 : 300); // your own station has a new reading every minute
-  if (CFG.elsewhereCount) every('elsewhere', 600); if (CFG.hasCalendars) every('trips', 600); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); onTheSecond(skyClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 1800); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
+  if (CFG.elsewhereCount) every('elsewhere', 600); if (CFG.hasCalendars) every('trips', 600); if (CFG.screens.some((x) => /^snow/.test(x))) every('snow', 1800); every('moon', 3600); every('tides', 300); if (CFG.screens.includes('tides')) every('flow', 1800); every('metars', 300); if (CFG.screens.includes('delays')) every('delays', 120); if (CFG.screens.includes('space')) { every('launches', 60); every('sky', 600); onTheSecond(launchClock); onTheSecond(skyClock); } every('climate', 43200); every('lake', 900); every('lakeyear', 1800); every('wxhist', 900); every('sports', 600); if (CFG.screens.includes('sports')) every('games', 30);
   R.radar(); setInterval(R.radar, 300000);
   setInterval(() => render('moon'), 30000); // keeps the sunset countdown and the sun's place in the sky current
   setInterval(() => render('sports'), 30000); // keeps the next-game countdown current

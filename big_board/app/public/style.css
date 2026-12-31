@@ -314,3 +314,22 @@ body.t-almanac #t-planes .chip.row,body.t-eink #t-planes .chip.row{font-size:18p
 body.t-eink .tr-cols .num{font-size:21px}body.t-eink .tr-cols .num small{font-size:16px}body.t-splitflap .tr-cols .num{font-size:23px}body.t-splitflap .tr-cols .num small{font-size:17px}
 body.t-eink .el-t{font-size:40px}body.t-eink .el-list.big .el-t,body.t-eink .tr.one .el-t{font-size:48px}body.t-eink .tr-sky{font-size:19px;max-width:130px}body.t-eink .tr-rows b{font-size:20px}
 body.t-almanac .el-t>small.lab{margin-top:7px}body.t-almanac .el-t{font-size:40px}body.t-almanac .el-list.big .el-t,body.t-almanac .tr.one .el-t{font-size:52px}
+
+/* the Snow page */
+#s-snow.on{gap:24px}
+.sn-main{width:1290px;flex:none;display:flex;flex-direction:column;gap:20px}
+.sn-trip{flex:1;min-height:0;max-height:330px;flex-direction:row;align-items:center;gap:26px;padding:12px 26px}
+.sn-who{width:225px;flex:none;font-size:23px}.sn-who .num{font-size:40px;line-height:1.05;margin-bottom:4px}
+.sn-now{width:305px;flex:none;font-size:21px;white-space:nowrap}.sn-now>.mut:only-child{white-space:normal}
+.sn-nums{display:flex;align-items:flex-end;gap:20px;margin-bottom:6px}.sn-nums b{font-size:34px;display:block}.sn-nums b.big{font-size:70px;line-height:.95}.sn-nums span{font-size:18px}.sn-nums small{font-size:20px;margin-left:4px;color:var(--mut)}
+.sn-fc{flex:1;min-width:0}.sn-fc svg{width:100%;display:block}.sn-next{fill:var(--acc2)}.sn-past{fill:var(--mut)}.sn-guess{fill:none;stroke:var(--mut);stroke-width:2;stroke-dasharray:4 3}
+.sn-sum>:first-child{flex:none}.sn-sum>:nth-child(2){padding-left:10px}.sn-sum>:nth-child(3){margin-left:24px}.sn-sum{display:flex;align-items:baseline;font-size:22px;white-space:nowrap}.sn-sum b{font-size:28px}
+#s-snow aside{gap:16px}#s-snow aside .card{padding:16px 22px;gap:5px}
+.sn-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;white-space:nowrap;font-size:25px}.sn-row .cut{flex:1}.sn-row small{font-size:19px}.sn-row b{font-size:29px}
+.sn-src{font-size:17px;line-height:1.25}
+/* its second page, for places only watched */
+#s-snow2.on{display:grid;gap:16px 20px}
+.sn-card{min-height:0;padding:10px 22px 8px;justify-content:space-between;gap:4px}.sn-card svg{width:100%;display:block}
+.sn-top{display:flex;align-items:flex-start;gap:26px;white-space:nowrap}.sn-id{flex:1;min-width:0;font-size:18px}.sn-id .num{font-size:33px;line-height:1.1}
+.sn-top>div:not(.sn-id){text-align:right;font-size:17px;line-height:1.1}.sn-top b{display:block;font-size:33px;line-height:1.1}.sn-top b small{font-size:19px;margin-left:4px;color:var(--mut)}
+.wide .sn-card{max-height:470px}.wide .sn-id{font-size:23px}.wide .sn-id .num{font-size:42px}.wide .sn-top{gap:44px}.wide .sn-top>div:not(.sn-id){font-size:21px}.wide .sn-top b{font-size:44px}.wide .sn-top b small{font-size:24px}

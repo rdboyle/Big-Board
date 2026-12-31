@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.23
+
+- New **Snow** page under Weather, from November through April: the ski areas you pick under Snow in settings, each with the snow on the ground, the last 24 hours and 7 days, and a chart with the past 7 days' snow, a line for now, and 15 days of forecast with your trip's days marked. Beside them are the ski areas with the most snow on the way, and where in the US the most fell this week and the deepest lies
+- Places to watch for snow, up to eight, picked under Snow in settings: ski areas, or towns and mountains anywhere. They share the Snow page when there is room beside your trips, and otherwise have a second page, **Snow watch**
+
 ## 0.4.22
 
 - The game page, with full team and player stats for the game that is on or the latest one, takes a turn on the Main channel too, after the pages for sports in season. It is there during a game and for ten days after. To leave it out, untick **game stats** (named after your top team) under Pages on the settings page

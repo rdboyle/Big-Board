@@ -20,6 +20,8 @@
   },
   "climateStation": "",
   "elsewhere": [],
+  "snowTrips": [],
+  "snowWatch": [],
   "adsb": {
     "url": "",
     "networks": [

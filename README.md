@@ -23,6 +23,7 @@ It is built to be read from across a room, and it needs nothing on the TV except
 - **Tides:** NOAA stations you choose on a map that frames itself, with live gauges against predictions (the difference is wind and pressure).
 - **Lake:** a lake or river gauge against your rain, with where the level sits over 30 days, 6 months and a year. A second lake close by can be drawn over it on its own scale, with how far apart the two are, and fills in if the first gauge stops reporting.
 - **Today, Month, Wind, Water:** your own Davis station through WeatherLink: today against yesterday, 30 days of highs and lows against normal, dew point, wind by hour and by day, wind rose, rain against evaporation and hardest rain. With a lake gauge, Water also shows a year of lake level with rain, and the lake against the water balance.
+- **Snow:** in winter, the ski areas you're headed to and places you like to watch, with the snow on the ground and the forecast, and where the most snow is falling.
 - **Sports:** every event from a school's athletics calendar in date order, home games marked, the sports you follow highlighted, live scores during games.
 
 It also has a **Weather** channel (regional radar loop, hourly forecast, watches and warnings, the year so far) and a **Sports** channel (every game on right now, your teams at a glance, a season page for each sport your main team is playing, full stats for the latest game, league scoreboards). Press up or down on a TV remote or a keyboard for the menu, and left or right to change pages.
