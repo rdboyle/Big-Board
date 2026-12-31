@@ -635,35 +635,52 @@ function icsEvents(text) {
   return out.filter((e) => !e.cancelled && e.location);
 }
 const dayOf = (w) => (w.date || new Date(w.t).toLocaleDateString('en-CA')); // YYYY-MM-DD, local
+// A Google Calendar address that opens a web page (the embed, share or browser one) instead of the calendar's data.
+const calPage = (c) => /^\w+:\/\/(www\.google\.com\/calendar|calendar\.google\.com)(\/|$)/i.test(c) && !/\/ical\//i.test(c);
+const CAL_PAGE = 'That link opens a calendar web page, which the board can\'t read. In Google Calendar\'s settings, pick the calendar and copy "Secret address in iCal format". It ends in .ics';
+async function readCalendar(c, from, to) {
+  if (/^calendar\./.test(c)) {
+    if (!process.env.SUPERVISOR_TOKEN) throw new Error('Home Assistant calendars need the Home Assistant app');
+    const j = await getJson(`http://supervisor/core/api/calendars/${encodeURIComponent(c)}?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`, { Authorization: 'Bearer ' + process.env.SUPERVISOR_TOKEN });
+    return j.filter((e) => e.location).map((e) => ({ location: e.location, start: e.start.date ? { date: e.start.date, allDay: true } : { t: Date.parse(e.start.dateTime) }, end: e.end && (e.end.date ? { date: e.end.date, allDay: true } : { t: Date.parse(e.end.dateTime) }) }));
+  }
+  if (calPage(c)) throw new Error(CAL_PAGE);
+  if (!/^(https?|webcal):\/\//i.test(c)) throw new Error('That is not a calendar');
+  const res = await fetch(c.replace(/^webcal:/i, 'https:'), { headers: UA, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(res.status === 404 ? 'The calendar was not found. Its link may have been reset, or copied only in part' : `The calendar's site answered with error ${res.status}`);
+  const text = await res.text();
+  if (!/^\uFEFF?\s*BEGIN:VCALENDAR/i.test(text)) throw new Error('That link opens a web page, not a calendar. Look for an iCal address, which usually ends in .ics');
+  return icsEvents(text).filter((e) => {
+    const st = e.start.t ?? Date.parse(e.start.date + 'T12:00'), en = e.end ? (e.end.t ?? Date.parse(e.end.date + 'T00:00') - 1) : st;
+    return en >= from.getTime() && st <= to.getTime();
+  });
+}
+// How the last reading of each calendar went, for the settings page: { error } or { trips, near, missed, unanswered }.
+let CALS = new Map();
 async function calendarEvents(from, to) {
-  const evs = [];
+  const evs = [], notes = new Map();
   for (const c of CFG.calendars || []) {
     try {
-      if (/^calendar\./.test(c)) {
-        if (!process.env.SUPERVISOR_TOKEN) continue;
-        const j = await getJson(`http://supervisor/core/api/calendars/${encodeURIComponent(c)}?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`, { Authorization: 'Bearer ' + process.env.SUPERVISOR_TOKEN });
-        for (const e of j) if (e.location) evs.push({ location: e.location, start: e.start.date ? { date: e.start.date, allDay: true } : { t: Date.parse(e.start.dateTime) }, end: e.end && (e.end.date ? { date: e.end.date, allDay: true } : { t: Date.parse(e.end.dateTime) }) });
-      } else if (/^(https?|webcal):\/\//.test(c)) {
-        const r = await fetch(c.replace(/^webcal:/, 'https:'), { headers: UA, signal: AbortSignal.timeout(20000) });
-        if (!r.ok) throw new Error(`${r.status} from calendar`);
-        for (const e of icsEvents(await r.text())) {
-          const st = e.start.t ?? Date.parse(e.start.date + 'T12:00'), en = e.end ? (e.end.t ?? Date.parse(e.end.date + 'T00:00') - 1) : st;
-          if (en >= from.getTime() && st <= to.getTime()) evs.push(e);
-        }
-      }
-    } catch (e) { console.log('calendar', c.slice(0, 40), String(e.message || e)); }
+      for (const e of await readCalendar(c, from, to)) evs.push({ ...e, cal: c });
+      notes.set(c, { trips: [], near: 0, missed: [], unanswered: 0 });
+    } catch (e) {
+      const why = /^(fetch failed|The operation|.*aborted)/i.test(e.message || '') ? 'The calendar is not answering' : String(e.message || e);
+      notes.set(c, { error: why }); console.log('calendar', maskCal(c).label + ':', why); // never the link itself, which works like a password
+    }
   }
+  CALS = notes;
   return evs;
 }
 // Where an event's location is: OpenStreetMap's search for the whole text, then for shorter tails of it ("Estes Park, CO"),
 // remembered in the data folder so each place is looked up once.
 const GEO_FILE = () => path.join(DATA, 'geocode.json');
 let GEO = null, geoLast = 0;
+const ONLINE = /^https?:|zoom\.us|meet\.google|teams\.microsoft|webex/i;
 async function geocode(text) {
   if (!GEO) { try { GEO = JSON.parse(fs.readFileSync(GEO_FILE(), 'utf8')); } catch (e) { GEO = {}; } }
   const key = text.toLowerCase().replace(/\s+/g, ' ').trim();
   if (key in GEO) return GEO[key];
-  if (/^https?:|zoom\.us|meet\.google|teams\.microsoft|webex/i.test(key)) return (GEO[key] = null);
+  if (ONLINE.test(key)) return (GEO[key] = null);
   const parts = text.split(',').map((x) => x.trim()).filter(Boolean), tries = [];
   for (let i = 0; i < parts.length - 1; i++) tries.push(parts.slice(i).join(', '));
   if (!tries.length) tries.push(text);
@@ -679,7 +696,7 @@ async function geocode(text) {
         hit = { lat: +(+j[0].lat).toFixed(4), lon: +(+j[0].lon).toFixed(4), name: town + (ST ? ', ' + ST : '') };
         break;
       }
-    } catch (e) { return null; } // try again next time rather than remembering a failure
+    } catch (e) { return undefined; } // try again next time rather than remembering a failure
   }
   GEO[key] = hit;
   try { fs.writeFileSync(GEO_FILE(), JSON.stringify(GEO)); } catch (e) { /* optional */ }
@@ -687,14 +704,18 @@ async function geocode(text) {
 }
 async function trips() {
   if (!(CFG.calendars || []).length) return [];
-  return cached('trips', 1800, async () => {
+  const shaky = [...CALS.values()].some((n) => n.error || n.unanswered); // a calendar or lookup that failed is tried again sooner
+  return cached('trips', shaky ? 300 : 1800, async () => {
     const from = new Date(); from.setHours(0, 0, 0, 0);
     const to = new Date(from.getTime() + 30 * 86400000), found = [];
     const nextDay = (d, n) => new Date(Date.parse(d + 'T12:00') + n * 86400000).toLocaleDateString('en-CA');
-    for (const e of (await calendarEvents(from, to)).sort((a, b) => (dayOf(a.start) < dayOf(b.start) ? -1 : 1))) {
-      const g = await geocode(e.location); if (!g) continue;
-      if (milesAndBearing(CFG.home.lat, CFG.home.lon, g.lat, g.lon).miles < 50) continue;
+    const evs = await calendarEvents(from, to), notes = CALS;
+    for (const e of evs.sort((a, b) => (dayOf(a.start) < dayOf(b.start) ? -1 : 1))) {
+      const g = await geocode(e.location), note = notes.get(e.cal);
+      if (!g) { if (g === undefined) note.unanswered++; else if (!ONLINE.test(e.location) && !note.missed.includes(e.location)) note.missed.push(e.location); continue; }
+      if (milesAndBearing(CFG.home.lat, CFG.home.lon, g.lat, g.lon).miles < 50) { note.near++; continue; }
       const d0 = dayOf(e.start), d1 = e.end ? (e.end.allDay ? new Date(Date.parse(e.end.date + 'T12:00') - 86400000).toLocaleDateString('en-CA') : dayOf(e.end)) : d0;
+      note.trips.push({ name: g.name, from: d0, to: d1 < d0 ? d0 : d1 });
       // several events in one place are one trip only when their dates touch; a second visit later in the month is its own trip
       const near = found.find((x) => milesAndBearing(x.lat, x.lon, g.lat, g.lon).miles < 25 && d0 <= nextDay(x.to, 2) && d1 >= nextDay(x.from, -2));
       if (near) { if (d0 < near.from) near.from = d0; if (d1 > near.to) near.to = d1; }
@@ -1968,6 +1989,23 @@ function trusted(req) {
   return (from === '127.0.0.1' || from === '::1') && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '');
 }
 const maskCal = (c) => (/^https?:|^webcal:/.test(c) ? { saved: crypto.createHash('sha256').update(c).digest('hex').slice(0, 16), label: 'Private calendar link (' + (c.match(/^\w+:\/\/([^/]+)/) || [])[1] + ')' } : { id: c, label: c });
+// What each calendar gave, in a sentence, keyed the way the settings page knows it. null while the first reading is under way.
+async function calStatus() {
+  const all = CFG.calendars || []; if (!all.length) return {};
+  if (CFG.home.lat == null) return null;
+  const done = await Promise.race([trips().then(() => true, () => true), new Promise((r) => setTimeout(r, 6000, false))]);
+  if (!done) return null;
+  const day = (d) => new Date(d + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return Object.fromEntries(all.map((c) => {
+    const n = CALS.get(c), m = maskCal(c), key = m.saved || m.id; if (!n) return [key, null];
+    if (n.error) return [key, { ok: false, text: n.error.replace(/\.?$/, '.') }];
+    const seen = [...new Set(n.trips.map((t) => `${t.name}, ${t.from === t.to ? day(t.from) : `${day(t.from)} to ${day(t.to)}`}`))], say = [];
+    say.push(seen.length ? `On the board: ${seen.slice(0, 4).join('; ')}${seen.length > 4 ? `; and ${seen.length - 4} more` : ''}.` : 'No trips in the next 30 days. An event needs a location more than 50 miles away.');
+    if (n.missed.length) say.push(`Couldn't find ${n.missed.slice(0, 3).map((x) => `"${x.slice(0, 60)}"`).join(', ')}${n.missed.length > 3 ? ` and ${n.missed.length - 3} more` : ''}. A town and state in the event's location works best.`);
+    if (n.unanswered) say.push('The place lookup is not answering, so some events are missing. The board will try again.');
+    return [key, { ok: !n.unanswered, text: say.join(' ') }];
+  }));
+}
 // What became of the second lake, in a sentence. Waits a moment for the readings; ok is null when they are still on the way.
 async function nearStatus() {
   const l = CFG.lake; if (!l || !l.gauge || (!l.nearGauge && !l.nearName)) return null;
@@ -2014,7 +2052,7 @@ function cleanSettings(o) {
   if ('lake' in o) out.lake = o.lake && o.lake.gauge ? { name: S(o.lake.name || '') || S(o.lake.gauge).toUpperCase(), gauge: /^[A-Z0-9]{4,8}$/i.test(o.lake.gauge) ? o.lake.gauge.toUpperCase() : bad('A lake gauge looks like PTTP1'), nearName: S(o.lake.nearName || ''), nearGauge: !o.lake.nearGauge ? '' : /^[A-Z0-9]{4,8}$/i.test(o.lake.nearGauge) ? o.lake.nearGauge.toUpperCase() : bad('A lake gauge looks like PTTP1') } : null;
   if (o.elsewhere) out.elsewhere = A(o.elsewhere, 12).map((p) => ({ name: S(p.name) || bad('A place needs a name'), lat: N(p.lat, -90, 90, 'Latitude'), lon: N(p.lon, -180, 180, 'Longitude') }));
   if (o.worldClock) out.worldClock = A(o.worldClock, 6).map((z) => { try { new Date().toLocaleString('en-US', { timeZone: z.tz }); } catch (e) { bad(`${z.tz} is not a time zone`); } return { name: S(z.name, 30) || bad('A clock needs a name'), tz: S(z.tz, 60) }; });
-  if (o.calendars) { const old = new Map((CFG.calendars || []).map((c) => [maskCal(c).saved, c])); out.calendars = A(o.calendars, 20).map((c) => (c.saved ? old.get(c.saved) || bad('That calendar link is no longer saved') : /^calendar\.[a-z0-9_]+$/.test(c.id || '') ? c.id : /^(https?|webcal):\/\/\S+$/i.test(c.id || '') ? S(c.id, 600) : bad('A calendar is either calendar.something or a link'))); }
+  if (o.calendars) { const old = new Map((CFG.calendars || []).map((c) => [maskCal(c).saved, c])); out.calendars = A(o.calendars, 20).map((c) => (c.saved ? old.get(c.saved) || bad('That calendar link is no longer saved') : /^calendar\.[a-z0-9_]+$/.test(c.id || '') ? c.id : calPage(c.id || '') ? bad(CAL_PAGE) : /^(https?|webcal):\/\/\S+$/i.test(c.id || '') ? S(c.id, 600) : bad('A calendar is either calendar.something or a link'))); }
   if (o.follows) out.follows = A(o.follows, 30).map((f) => (LEAGUES[f.league] && /^\d+$/.test(f.id) ? { league: f.league, id: String(f.id), name: S(f.name), short: S(f.short || f.name), abbr: S(f.abbr || '', 8), color: /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : null } : bad('That team is not in the list')));
   if (o.boards) out.boards = A(o.boards, 20).filter((k) => LEAGUES[k]);
   if ('sportsFeed' in o) out.sportsFeed = U(o.sportsFeed, 'The calendar address');
@@ -2116,6 +2154,7 @@ async function settingsApi(name, url, req, send) {
       const H = CFG.home, all = await allCurrentStations(), r = all.filter((x) => q.split(/[\s,]+/).every((w) => (x.name + ' ' + x.id).toLowerCase().includes(w))).map((x) => ({ id: x.id, name: shortCurrent(x.name), full: x.name, miles: H.lat == null ? null : Math.round(milesAndBearing(H.lat, H.lon, x.lat, x.lon).miles) })).sort((a, b) => a.miles - b.miles);
       return send(200, JSON.stringify(r.slice(0, 25)));
     }
+    if (name === 'settings/calstatus') return send(200, JSON.stringify(await calStatus()));
     if (name === 'settings/calendars') {
       if (!process.env.SUPERVISOR_TOKEN) return send(200, '[]');
       const j = await getJson('http://supervisor/core/api/calendars', { Authorization: 'Bearer ' + process.env.SUPERVISOR_TOKEN });

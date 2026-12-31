@@ -106,7 +106,9 @@ With an ESPN team ID, a score ticker runs along the bottom of every screen durin
 - **Elsewhere:** places to show current weather for. On the settings page, search for a town or type a street address (number, street and town); on the Configuration tab, give a name, latitude and longitude. What you type is sent to Open-Meteo (towns) and the US Census Bureau (addresses), neither of which needs a key. An address goes on the board as its town unless you type another name. A place far above or below its nearest weather station (a mountain town) shows the forecast temperature for the place, marked ≈.
 - **Calendars for trips:** events in the next 30 days with a location more than 50 miles from home add that place, its dates and its forecast to the Elsewhere tile. Only the place and dates are shown, never the event's title. Online-meeting links are ignored. Each entry is either:
   - a Home Assistant calendar, such as `calendar.personal`. Add your Google accounts under Settings, Devices & services, **Google Calendar** first (once per account), then list each calendar here.
-  - a private iCal address. In Google Calendar on the web, open the calendar's Settings, then **Secret address in iCal format**. Anyone with this address can read the calendar, so keep it private.
+  - a private iCal address. In Google Calendar on the web, open the calendar's Settings, then **Secret address in iCal format**. Anyone with this address can read the calendar, so keep it private. The address in your browser and the embed or share links open a web page and don't work.
+
+  Under each calendar, the settings page lists the trips it put on the board and any location it couldn't find. A town and state in the event's location works best.
 
   Places are looked up with OpenStreetMap once and remembered in `geocode.json`. Forecasts are for US places.
 
