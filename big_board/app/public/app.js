@@ -253,15 +253,41 @@ function checkNewPlanes() {
   if (!firstPlanes && fresh.length && ALERT_MS > 0 && chanId() === 'main' && Date.now() > alertUntil) showAlert(fresh[0]);
   firstPlanes = false;
 }
-// A flight's route from the server (once per callsign); shown only when the plane is on the way between the two airports.
+// Which leg of a route a plane is on, or null when it can't be flying any of them. Many flight numbers go out and back
+// (Atlanta, Savannah, Atlanta), so it takes the plane's direction, and climbing or descending near an airport, to tell.
+function milesBetween(a, b) {
+  const K = Math.PI / 180, h = Math.sin((b.lat - a.lat) * K / 2) ** 2 + Math.cos(a.lat * K) * Math.cos(b.lat * K) * Math.sin((b.lon - a.lon) * K / 2) ** 2;
+  return 7917.6 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function legOf(stops, p, was) {
+  const K = Math.PI / 180, fits = [];
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const a = stops[i], b = stops[i + 1], out = milesBetween(a, p), left = milesBetween(p, b), nearA = out < 60 && out <= left, nearB = left < 60 && left < out;
+    if (out + left > milesBetween(a, b) * 1.12 + 50) continue; // too far off the way
+    if (p.alt > 28000 && Math.min(out, left) < 40) continue; // cruising over an airport it would be leaving or landing at
+    if (nearA && p.vrate < -500 || nearB && p.vrate > 500) continue; // landing where it should be leaving, or the reverse
+    const y = Math.sin((b.lon - p.lon) * K) * Math.cos(b.lat * K), x = Math.cos(p.lat * K) * Math.sin(b.lat * K) - Math.sin(p.lat * K) * Math.cos(b.lat * K) * Math.cos((b.lon - p.lon) * K);
+    const off = p.track == null ? 90 : Math.abs((Math.atan2(y, x) / K - p.track + 540) % 360 - 180); // how far it points from the destination
+    if (p.track != null && !nearA && !nearB && off > 75) continue;
+    fits.push({ i, off: off - (i === was ? 60 : 0) }); // a turn on the way in doesn't switch legs
+  }
+  return fits.length ? fits.sort((q, r) => q.off - r.off)[0].i : null;
+}
+// A flight's route: the server's first list, then its second when nothing in the first fits. Each is asked once per callsign.
 function routeOf(p) {
   S.routes = S.routes || {}; const cs = (p.flight || '').trim(); if (!cs) return null;
-  const old = S.routes[cs];
-  if (!old || Date.now() > old.until) {
+  let r = S.routes[cs];
+  if (!r || Date.now() > r.until) {
     for (const k in S.routes) if (Date.now() > S.routes[k].until) delete S.routes[k];
-    S.routes[cs] = { until: Date.now() + 300000 }; // a lookup that fails is tried again in five minutes
-    fetch(`api/route?cs=${encodeURIComponent(cs)}&lat=${p.lat}&lon=${p.lon}`).then((r) => r.json()).then((j) => { if (j.error || j.known == null) return; S.routes[cs] = { ...j, until: Date.now() + 6 * 3600000 }; try { R.planeScreen(); if (S.alertHex) renderAlert(); } catch (e) { /* redrawn on the next update */ } }).catch(() => {}); }
-  const r = S.routes[cs]; return r && r.known && r.onRoute !== false ? r : null;
+    r = S.routes[cs] = { until: Date.now() + 6 * 3600000, lists: [], next: 0 }; }
+  for (let n = 0; n < r.lists.length; n++) {
+    const L = r.lists[n], i = legOf(L.stops, p, L.leg); if (i == null) continue;
+    L.leg = i; return { airline: L.airline, from: L.stops[i], to: L.stops[i + 1] };
+  }
+  if (r.lists.length < 2 && Date.now() >= r.next) {
+    r.next = Date.now() + 300000; // a lookup that fails is tried again in five minutes
+    fetch(`api/route?cs=${encodeURIComponent(cs)}&list=${r.lists.length + 1}`).then((x) => x.json()).then((j) => { if (!j.stops) return; r.lists.push(j); r.next = 0; try { R.planeScreen(); if (S.alertHex) renderAlert(); } catch (e) { /* redrawn on the next update */ } }).catch(() => {}); }
+  return null;
 }
 let alertLen = 20000;
 function showAlert(p, ms) {

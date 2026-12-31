@@ -1069,23 +1069,45 @@ async function elsewhere() {
 
 // A year of the lake: the national water site keeps only 30 days, so the year comes from Iowa State's archive of the
 // same gauge (every reading since the gauge began), boiled down to each day's low, high and average.
-// Where a flight is going: airline flights are looked up by callsign in adsbdb's route list (free, community-kept, built
-// from schedules). Those lists can be stale or wrong, so a route only counts when the plane is roughly on the way between
-// the two airports. Private planes (N-numbers) have no route to look up.
-async function route(cs, lat, lon) {
+// Where a flight is going, looked up by callsign. First the Virtual Radar Server project's route list, the one behind
+// adsb.lol's routes and the routes on a feeder's own map: free, no key, rebuilt every night, one file per airline on GitHub.
+// Then, only when the page asks because nothing there fits the plane, adsbdb's list. Either can be out of date, so the page
+// checks each route against where the plane is and which way it is going. Private planes (N-numbers) have none to look up.
+const VRS = 'https://raw.githubusercontent.com/vradarserver/standing-data/main/';
+// One of its files as text, read at most once a day; null when there is no such file
+const vrsFile = (file) => cached('vrs:' + file, 24 * 3600, async () => {
+  const r = await fetch(VRS + file, { headers: UA, signal: AbortSignal.timeout(20000) });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`${r.status} from ${new URL(VRS).host}`);
+  return '\n' + await r.text();
+});
+// The row that starts with this code, split into its columns
+async function vrsRow(file, code) {
+  const t = await vrsFile(file), i = t ? t.indexOf(`\n${code},`) : -1; if (i < 0) return null;
+  return [...t.slice(i + 1).split(/\r?\n/, 1)[0].matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] != null ? m[1].replace(/""/g, '"') : m[2]));
+}
+async function vrsRoute(cs) {
+  const [, al, n, tail] = /^([A-Z]{3})0*(\d+)([A-Z]*)$/.exec(cs), num = n + tail, dir = `routes/schema-01/${al[0]}/${al}-`;
+  // airlines with over 10,000 routes have a file for each first digit instead of one for all
+  const all = await vrsFile(dir + 'all.csv'), row = await vrsRow(dir + (all ? 'all' : num[0]) + '.csv', al + num);
+  if (!row || !row[4]) return null;
+  const stops = await Promise.all(row[4].split('-').map(async (c) => { const a = await vrsRow(`airports/schema-01/${c[0]}/${c.slice(0, 2)}.csv`, c); return a && { code: a[3] || a[2] || c, city: a[4] || a[1], lat: +a[6], lon: +a[7] }; }));
+  if (stops.length < 2 || stops.some((x) => !x || !isFinite(x.lat) || !isFinite(x.lon))) return null;
+  const line = await vrsRow('airlines/schema-01/airlines.csv', row[3] || al).catch(() => null);
+  return { airline: line ? line[1] : null, stops };
+}
+const adsbdbRoute = (cs) => cached('route:' + cs, 12 * 3600, async () => {
+  try {
+    const j = await getJson(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(cs)}`);
+    const f = j.response && j.response.flightroute; if (!f) return null;
+    const ap = (a) => ({ code: a.iata_code || a.icao_code, city: a.municipality || a.name, lat: a.latitude, lon: a.longitude });
+    return { airline: f.airline ? f.airline.name : null, stops: [ap(f.origin), ap(f.destination)] };
+  } catch (e) { if (e.status === 404) return null; throw e; } // not in the list; anything else is tried again
+});
+async function route(cs, second) {
   cs = String(cs || '').trim().toUpperCase();
-  if (DEMO || !/^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(cs)) return { known: false };
-  const r = await cached('route:' + cs, 12 * 3600, async () => {
-    try {
-      const j = await getJson(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(cs)}`);
-      const f = j.response && j.response.flightroute; if (!f) return { known: false };
-      const ap = (a) => ({ code: a.iata_code || a.icao_code, city: a.municipality || a.name, lat: a.latitude, lon: a.longitude });
-      return { known: true, airline: f.airline ? f.airline.name : null, from: ap(f.origin), to: ap(f.destination) };
-    } catch (e) { if (/404/.test(String(e.message || e))) return { known: false }; throw e; } // not in the list; anything else is tried again
-  });
-  if (!r.known || !isFinite(lat) || !isFinite(lon)) return r;
-  const d = (a, b) => milesAndBearing(a.lat, a.lon, b.lat, b.lon).miles, here = { lat, lon };
-  return { ...r, onRoute: d(r.from, here) + d(here, r.to) <= d(r.from, r.to) * 1.2 + 75 };
+  if (DEMO || !/^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(cs)) return { stops: [] };
+  return await (second ? adsbdbRoute(cs) : vrsRoute(cs)) || { stops: [] };
 }
 
 // The gauge archive's readings for the last so many days, oldest first
@@ -2076,7 +2098,7 @@ http.createServer(async (req, res) => {
   try {
     if (url.pathname.startsWith('/api/')) {
       const name = url.pathname.slice(5);
-      if (name === 'route') { const q = new URL(req.url, 'http://x').searchParams; return send(200, JSON.stringify(await route(q.get('cs'), +q.get('lat'), +q.get('lon')))); }
+      if (name === 'route') { const q = new URL(req.url, 'http://x').searchParams; return send(200, JSON.stringify(await route(q.get('cs'), q.get('list') === '2'))); }
       if (name === 'rev') return send(200, JSON.stringify({ rev: REV }));
       if (name === 'game' && LEAGUES[url.searchParams.get('league')]) { try { return send(200, JSON.stringify(await gameDeep(url.searchParams.get('league')))); } catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); } }
       if (name.startsWith('settings')) return settingsApi(name, url, req, send);
