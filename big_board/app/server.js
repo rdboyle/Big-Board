@@ -958,6 +958,57 @@ async function season() {
     return { time: new Date().toISOString(), live: teams.some((t) => t.live), teams, partial: partOf(was, missed) };
   });
 }
+// Possessions counted from the play-by-play: a new one starts whenever the team with the ball changes. Technical fouls are skipped.
+// The same count as on fsu.html, and it knows only how ESPN words college games.
+function countPossessions(plays, ids) {
+  const n = { [ids[0]]: 0, [ids[1]]: 0 }, secs = (p) => { const [a, b] = String((p.clock || {}).displayValue || '0').split(':'); return b == null ? +a || 0 : a * 60 + +b; };
+  const kind = (p) => (p.type && p.type.text) || '', per = (p) => (p.period || {}).number, at = (p) => per(p) + '|' + (p.clock || {}).displayValue;
+  const tech = new Set(plays.filter((p) => /technical/i.test(kind(p) + ' ' + p.text)).map(at));
+  for (const q of new Set(plays.map(per))) {
+    let have = null, ended = null; const list = plays.filter((p) => per(p) === q), over = list.some((p) => /^End (Period|Game)/.test(kind(p)));
+    for (const p of list) {
+      const t = p.team && String(p.team.id), k = kind(p), x = p.text || ''; if (!(t in n)) continue;
+      const ft = /free throw/i.test(x), turn = /turnover/i.test(k), shot = /shot|dunk|layup|tip/i.test(k) && !/block/i.test(k);
+      if (tech.has(at(p)) && (ft || (turn && /^\S.* turnover$/.test(x) && !/bad pass|lost ball|travel|\n/i.test(x)))) continue;
+      if (ft || turn || shot || /^Offensive Rebound/i.test(k)) { if (t !== have) { n[t]++; have = t; } ended = turn || (shot && p.scoringPlay) || (ft && p.scoringPlay && /(\d) of \1/.test(x)) ? secs(p) : null; }
+      else if (/^Defensive Rebound/i.test(k) && t !== have) ended = secs(p);
+    }
+    if (over && have && ended > 4) n[ids.find((i) => i !== have)]++; // the other team had the ball at the end but did nothing the log records
+  }
+  return n;
+}
+// Basketball's team stats, worked out from the box score: the four factors first, then efficiency, shooting and the counts.
+// A row has each side's main text, a smaller second one (us2, them2), and v: the two numbers its bars compare, out of `of` or of the larger one.
+function hoopStats(j, path, usId, themId) {
+  const facts = (id) => {
+    const t = ((j.boxscore || {}).teams || []).find((b) => String(b.team.id) === id), s = Object.fromEntries(((t && t.statistics) || []).map((q) => [q.name, q.displayValue]));
+    const two = (k) => String(s[`${k}Made-${k}Attempted`] || '').split('-').map(Number), n = (k) => (s[k] == null || s[k] === '' || isNaN(s[k]) ? null : +s[k]), c = j.header.competitions[0].competitors.find((q) => String(q.team.id) === id);
+    return { fg: two('fieldGoals'), t3: two('threePointFieldGoals'), ft: two('freeThrows'), pts: +c.score || 0, or: n('offensiveRebounds'), dr: n('defensiveRebounds'), reb: n('totalRebounds'), ast: n('assists'), stl: n('steals'), blk: n('blocks'), to: n('totalTurnovers') ?? n('turnovers'), pf: n('fouls'), paint: n('pointsInPaint') };
+  };
+  const U = facts(usId), T = facts(themId), both = [U, T];
+  if (!both.every((x) => x.fg.length === 2 && x.t3.length === 2 && x.ft.length === 2 && x.or != null && x.dr != null && x.to != null)) return null; // before tip-off ESPN sends season averages instead
+  const college = /college/.test(path), ftw = college ? 0.475 : 0.44, est = both.map((x) => Math.max(0, x.fg[1] - x.or + x.to + ftw * x.ft[1])); // the usual share of free throws that end a possession
+  const n = college ? countPossessions(j.plays || [], [usId, themId]) : {}, counted = [usId, themId].every((id, i) => n[id] > 0 && Math.abs(n[id] - est[i]) <= 7); // a count far from the estimate means plays are missing
+  const mean = (est[0] + est[1]) / 2; both.forEach((x, i) => { x.poss = counted ? n[[usId, themId][i]] : est[i]; x.per = counted ? x.poss : mean; });
+  const div = (a, b) => (b > 0 ? a / b * 100 : null), pc = (v, d = 0) => (v == null ? '–' : v.toFixed(d) + '%');
+  const row = (label, f, more) => { const a = f(U, T), b = f(T, U); return { label, us: a[1], them: b[1], us2: a[2] ?? '', them2: b[2] ?? '', v: [a[0], b[0]], ...more }; };
+  const rate = (v, raw) => [v, pc(v, 1), raw], made = ([m, a]) => [div(m, a), `${m}-${a}`, a ? pc(div(m, a)) : ''], count = (k) => (x) => [x[k], String(x[k] ?? '–')];
+  return {
+    possessions: Math.round((U.per + T.per) / 2),
+    factors: [
+      row('Effective FG', (x) => rate(div(x.fg[0] + x.t3[0] / 2, x.fg[1])), { of: 100 }),
+      row('Turnovers', (x) => rate(div(x.to, x.poss), x.to), { low: true }),
+      row('Off. rebounds', (x, o) => rate(div(x.or, x.or + o.dr), x.or), { of: 100 }),
+      row('Free throw rate', (x) => rate(div(x.ft[1], x.fg[1]))),
+    ],
+    rest: [
+      row('Points per 100', (x) => { const v = div(x.pts, x.per); return [v, v == null ? '–' : v.toFixed(1)]; }),
+      row('Field goals', (x) => made(x.fg), { of: 100 }), row('3-pointers', (x) => made(x.t3), { of: 100 }), row('Free throws', (x) => made(x.ft), { of: 100 }),
+      row('Rebounds', count('reb')), row('Assists', (x) => [x.ast, String(x.ast ?? '–'), x.fg[0] && x.ast != null ? pc(div(x.ast, x.fg[0])) : '']), row('Steals', count('stl')), row('Blocks', count('blk')),
+      row('Points in paint', count('paint')), row('Fouls', count('pf'), { low: true }),
+    ].filter((q) => q.v[0] != null || q.v[1] != null || !/paint|Fouls/.test(q.label)),
+  };
+}
 // Everything ESPN has on a game: every team stat and every player's line. The games on now if there are any,
 // otherwise the main team's latest (or the latest of anyone followed).
 async function gameDeep(onlyLeague) {
@@ -973,7 +1024,7 @@ async function gameDeep(onlyLeague) {
       const them = new Map(flat(st(themId)).map((q) => [q.label, q.displayValue]));
       const all = flat(st(t.id)).filter((q) => q.label && q.displayValue != null).map((q) => ({ label: q.label, us: q.displayValue, them: them.get(q.label) ?? '–' }));
       const box = (id) => ((((j.boxscore || {}).players || []).find((b) => String(b.team.id) === String(id)) || {}).statistics || []).map((c) => ({ name: c.name || c.type || '', labels: c.labels || c.names || [], rows: (c.athletes || []).filter((a) => (a.stats || []).length && !a.didNotPlay).map((a) => ({ n: a.athlete.displayName || a.athlete.shortName, s: a.stats, st: !!a.starter })), totals: c.totals || null })).filter((c) => c.rows.length);
-      games.push({ ...x, league: t.league, kind: t.sport, all, players: { us: box(t.id), them: box(themId) } });
+      games.push({ ...x, league: t.league, kind: t.sport, all, hoops: t.sport === 'basketball' ? hoopStats(j, LEAGUES[t.league].path, String(t.id), themId) : null, players: { us: box(t.id), them: box(themId) } });
     } catch (e) { games.push({ error: String(e.message || e) }); }
   }
   return { time: new Date().toISOString(), games, partial: !!o.partial || games.some((g) => g.error) };

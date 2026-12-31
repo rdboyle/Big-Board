@@ -415,8 +415,14 @@ function barColor(them, panel) {
   const rgb = (h) => (/^#[0-9a-f]{6}$/i.test(h || '') ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null), t = rgb(them), p = rgb(panel) || [120, 47, 64];
   return t && Math.hypot(...t.map((v, i) => v - p[i])) > 110 && Math.max(...t) > 90 ? them : '#8fb4dd';
 }
+// Rows worked out on the server bring the numbers to compare (v) and can have a second, smaller figure beside each main one.
+function rowParts({ v: [a, b], of, low }) {
+  if (a == null || b == null) return null; const top = of || Math.max(a, b), w = (v) => (top > 0 ? Math.max(0, Math.min(100, v / top * 100)) : 0);
+  return { a: w(a), b: w(b), bad: !!low, best: Math.abs(a - b) < 1e-9 ? 0 : (a > b) !== !!low ? 1 : 2 };
+}
 function statBar(st, x, size, lab) {
-  const q = statParts(st.label, st.us, st.them), n = (v, best, right) => `<span class="num" style="position:relative;font-size:${size}px;${q && q.best && !best ? 'font-weight:500;opacity:.8;' : ''}${right ? 'text-align:right' : ''}">${esc(v)}</span>`;
+  const more = (t, right) => (t === '' || t == null ? '' : `<span style="font-size:${lab}px;font-weight:500;opacity:.85;margin-${right ? 'right' : 'left'}:9px">${esc(t)}</span>`);
+  const q = st.v ? rowParts(st) : statParts(st.label, st.us, st.them), n = (v, best, right) => `<span class="num" style="position:relative;font-size:${size}px;${q && q.best && !best ? 'font-weight:500;opacity:.8;' : ''}${right ? 'text-align:right' : ''};white-space:nowrap">${right ? more(st.them2, true) : ''}${esc(v)}${right ? '' : more(st.us2)}</span>`;
   const half = (w, right, c) => `<i style="position:absolute;top:0;bottom:0;${right ? 'right:0' : 'left:0'};width:calc(${(w / 2).toFixed(1)}% - 1.5px);background:${c};border-radius:${right ? '0 5px 5px 0' : '5px 0 0 5px'}"></i>`;
   const bars = q ? half(100, false, 'rgba(0,0,0,.18)') + half(100, true, 'rgba(0,0,0,.18)') + half(q.a, false, q.bad ? 'rgba(255,92,72,.55)' : 'rgba(230,211,163,.42)') + half(q.b, true, q.bad ? 'rgba(255,92,72,.55)' : barColor(x.them.color, CFG.sports && CFG.sports.color) + 'a6') : '';
   return `<div class="sbar" style="position:relative;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 9px;line-height:${size < 30 ? 1 : 1.1};text-shadow:0 1px 3px rgba(0,0,0,.65)">${bars}${n(st.us, q && q.best === 1)}<span style="position:relative;text-align:center;font-size:${lab}px;white-space:nowrap">${esc(st.label)}</span>${n(st.them, q && q.best === 2, true)}</div>`;
