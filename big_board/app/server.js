@@ -371,7 +371,7 @@ async function weather(place) {
 async function forecast(p) {
   return cached(`wx:${p.lat},${p.lon}`, 240, async () => {
     // The forecast and the station are fetched separately, so one failing does not blank the other.
-    let fc = { properties: { periods: [] } }, forecastError = null, nearest = null, stElev = null, ptHourly = null;
+    let fc = { properties: { periods: [] } }, forecastError = null, nearest = null, stElev = null, ptHourly = null, grid = null, zone = null;
     try {
       const pt = await cached(`pt:${p.lat},${p.lon}`, 86400, () => getJson(`https://api.weather.gov/points/${p.lat},${p.lon}`));
       // a place away from home gets its own nearest observing station, not the home airport
@@ -379,7 +379,7 @@ async function forecast(p) {
         try { const st = await cached(`obs:${p.lat},${p.lon}`, 7 * 86400, () => getJson(pt.properties.observationStations)); nearest = (st.features || []).map((f) => f.properties.stationIdentifier)[0] || null; } catch (e) { /* forecast still works */ }
       }
       fc = await cached(`fc:${p.lat},${p.lon}`, 900, () => getJson(pt.properties.forecast));
-      ptHourly = pt.properties.forecastHourly;
+      ptHourly = pt.properties.forecastHourly; grid = pt.properties.forecastGridData; zone = pt.properties.timeZone;
     } catch (e) { forecastError = String(e.message || e); }
     const days = [];
     for (const per of fc.properties.periods) {
@@ -390,6 +390,20 @@ async function forecast(p) {
       if (pp != null) d.pop = Math.max(d.pop ?? 0, pp); // the higher of the day and night chance
       if (per.isDaytime) { d.hi = per.temperature; d.sky = per.shortForecast; }
       else { d.lo = per.temperature; if (!d.sky) d.sky = per.shortForecast; }
+    }
+    // The Weather Service's copy can be an hour or more old, so just after midnight it may still open with yesterday evening.
+    const onDay = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: zone || undefined }), today = onDay(Date.now());
+    const week = days.filter((x) => x.date >= today).slice(0, 7), first = week[0], end = week[week.length - 1];
+    // The forecast is always 14 half days. From evening on, today's high is no longer in it, and after midnight, when the first is
+    // what is left of the night, it stops at the seventh day's afternoon with no low. Both come from the forecast grid the list is
+    // made from, when it has them.
+    if (grid && first && (first.hi == null || end.lo == null)) {
+      try {
+        const g = (await cached(`grid:${p.lat},${p.lon}`, 1800, () => getJson(grid))).properties;
+        const of = (k, date) => { const m = ((g[k] || {}).values || []).find((x) => x.value != null && onDay(x.validTime.split('/')[0]) === date); return m ? cToF(m.value) : null; };
+        if (first.hi == null) { first.hi = of('maxTemperature', first.date); first.hiPast = first.date === today; }
+        if (end.lo == null) end.lo = of('minTemperature', end.date);
+      } catch (e) { /* the day keeps what it has */ }
     }
     const P = fc.properties.periods, nx = P.find((x) => !x.isDaytime), night = nx ? { lo: nx.temperature, date: nx.endTime.slice(0, 10), on: nx === P[0] } : null; // the next low, and the morning it falls on
     let now = null;
@@ -442,7 +456,7 @@ async function forecast(p) {
       } catch (e) { /* keep what we had */ }
       if (now && !now.error) now.mark = now.estimated ? 'forecast, no station near' : now.miles > NEAR_MILES ? `station ${now.miles} mi away` : null;
     }
-    return { name: p.name, source: 'National Weather Service', airport: st, now, night, days: days.slice(0, 7), forecastError };
+    return { name: p.name, source: 'National Weather Service', airport: st, now, night, days: week, forecastError };
   });
 }
 

@@ -498,6 +498,7 @@ const R = {
     const d = S.weather, bad = failed(d, 'weather');
     if (bad) { $('t-now').innerHTML = `<div class="lab">Right now</div>${bad}`; $('t-week').innerHTML = `<div class="lab">Next 7 days</div>${bad}`; return; }
     const n = d.now || {}, t = d.days[0] || {}, cd = climDay(todayKey()), stDay = S.wxhist && S.wxhist.days && S.wxhist.days[S.wxhist.days.length - 1] || {}, stHi = stDay.tHi, stLo = stDay.tLo;
+    if (t.hiPast && stHi != null) t.hi = Math.round(stHi); // in the evening the station knows what today's high was
     const hiNow = t.hi ?? (stHi != null ? Math.round(stHi) : null); let strip = '';
     // Today's high and the next low, each against every year on record. The low comes near sunrise, so it is compared with that morning's date.
     const nt = d.night || (t.lo != null ? { lo: t.lo, date: d.days[1] ? d.days[1].date : todayKey() } : null);
@@ -523,10 +524,9 @@ const R = {
       ${n.stationError ? `<div class="err">Your station is not answering (${esc(n.stationError)}); showing the airport</div>` : ''}`;
     const all = d.days.flatMap((x) => [x.hi, x.lo]).filter((x) => x != null), lo = Math.min(...all) - 3, span = Math.max(...all) + 3 - lo;
     $('t-week').innerHTML = `<div class="lab">Next 7 days</div>` + d.days.map((x) => {
-      const a = x.lo ?? x.hi, b = x.hi ?? x.lo;
       return `<div class="row" style="height:42px;font-size:25px"><div style="width:64px;font-weight:600">${dayName(x.date + 'T12:00')}</div>
       <div class="num mut" style="width:48px;font-size:30px;text-align:right">${dash(x.lo, '°')}</div>
-      <div class="bar" style="flex:none;width:130px"><i style="left:${(a - lo) / span * 100}%;width:${Math.max(2, (b - a) / span * 100)}%"></i></div>
+      <div class="bar" style="flex:none;width:130px">${x.lo == null || x.hi == null ? '' : `<i style="left:${(x.lo - lo) / span * 100}%;width:${Math.max(2, (x.hi - x.lo) / span * 100)}%"></i>`}</div>
       <div class="num" style="width:48px;font-size:30px">${dash(x.hi, '°')}</div>
       <div class="num" style="width:62px;font-size:26px;text-align:right;color:${x.pop >= 30 ? 'var(--acc2)' : 'inherit'};opacity:${x.pop ? 1 : .35}">${x.pop == null ? '' : x.pop + '%'}</div>
       <div class="mut" style="flex:1;min-width:0;font-size:22px;line-height:23px;max-height:46px;overflow:hidden">${esc(shortSky(x.sky))}</div></div>`;
