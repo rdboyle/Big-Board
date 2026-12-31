@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.20
+
+- Forecast: the last of the 7 days no longer loses its low after midnight, and today's high stays up in the evening, on Home and for the places under Elsewhere. A day with only a high or a low has an empty bar, and days that are already over are left out
+- The lake chart on Home shows only your first lake, with a scale that fits it. The Water page still has both
+- Flight routes come from the list adsb.lol uses, with adsbdb.com as the backup. A flight number that goes out and back shows the leg being flown, and a route is hidden when the plane is off its path or heading the wrong way
+- The settings page opens right away. The second lake's note and the split of your teams fill in a moment later
+- Basketball game page: each kind of shot has its makes and percentage on one line, which makes room for the four factors, points per 100 possessions, possessions and the share of baskets that were assisted. Players are listed by minutes
+- Calendars: the settings page refuses Google Calendar links that open a web page, and says under each calendar which trips it put on the board, which locations it couldn't find, or why it failed. A calendar that fails is tried again after 5 minutes instead of 30
+
 ## 0.4.19
 
 - Planes from your own ADS-B receiver refresh every second instead of every 5 (or every 2 with the public networks off). If the receiver stops answering for about 5 seconds, the public networks take over at the pace they had before

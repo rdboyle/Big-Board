@@ -59,6 +59,7 @@ All free, and nothing needs an account except your own WeatherLink station.
 | Satellite orbits | CelesTrak, worked out with satellite.js (MIT) |
 | Stations near other places | NOAA MADIS |
 | Aircraft types | tar1090-db |
+| Flight routes | Virtual Radar Server standing-data (GitHub), adsbdb.com as backup |
 | Radar | Iowa State Mesonet, NOAA nowCOAST, NOAA/NCEP MRMS (tried in that order) |
 | Radar loop | Iowa State Mesonet, NOAA/NCEP MRMS, NOAA nowCOAST (tried in that order) |
 | Satellite base maps | NASA GIBS |
