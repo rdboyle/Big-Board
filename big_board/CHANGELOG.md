@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.22
+
+- The game page, with full team and player stats for the game that is on or the latest one, takes a turn on the Main channel too, after the pages for sports in season. It is there during a game and for ten days after. To leave it out, untick **game stats** (named after your top team) under Pages on the settings page
+
 ## 0.4.21
 
 - Home, bottom middle: **Where you're headed** shows the places on your calendars in the next 30 days, with the weather there now and for each day of the stay. Days past the forecast show what is usual for the date until it arrives. The next two trips show their days, and later ones are named with their dates. It says so when a calendar can't be read or a place can't be found
