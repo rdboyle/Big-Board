@@ -92,7 +92,7 @@ On the settings page, search by the name of the lake, or by a town or address to
 ### Sports
 
 - **Team calendar feed:** many schools' athletics sites publish one at `https://<site>/calendar.ashx/calendar.rss` (for example `https://seminoles.com/calendar.ashx/calendar.rss`). Open that address in a browser first to check it exists.
-- **Sports you follow:** names exactly as the calendar lists them, such as `Football` or `Men's Basketball`. They are highlighted and shown on Home.
+- **Sports you follow:** names exactly as the calendar lists them, such as `Football` or `Men's Basketball`. They are highlighted.
 - **Screen label** and **Team colour:** what the screen is called in the top bar, and the colour of its panel and HOME tags.
 - **ESPN team ID:** the number in the team's ESPN address (`espn.com/college-football/team/_/id/52/...` is 52). Adds live scores for football, basketball, baseball, softball, soccer and volleyball.
 - **Home city:** games played here are marked HOME. Blank works it out from the calendar.
@@ -103,8 +103,8 @@ With an ESPN team ID, a score ticker runs along the bottom of every screen durin
 
 ### Elsewhere and trips
 
-- **Elsewhere:** places to show current weather for. On the settings page, search for a town or type a street address (number, street and town); on the Configuration tab, give a name, latitude and longitude. What you type is sent to Open-Meteo (towns) and the US Census Bureau (addresses), neither of which needs a key. An address goes on the board as its town unless you type another name. A place far above or below its nearest weather station (a mountain town) shows the forecast temperature for the place, marked ≈.
-- **Calendars for trips:** events in the next 30 days with a location more than 50 miles from home add that place, its dates and its forecast to the Elsewhere tile. Only the place and dates are shown, never the event's title. Online-meeting links are ignored. Each entry is either:
+- **Elsewhere:** places to show the weather for at the bottom right of Home: the temperature now, the sky, and today's high, low and chance of rain. It has room for five. With none, the local radar is there. On the settings page, search for a town or type a street address (number, street and town); on the Configuration tab, give a name, latitude and longitude. What you type is sent to Open-Meteo (towns) and the US Census Bureau (addresses), neither of which needs a key. An address goes on the board as its town unless you type another name. A place far above or below its nearest weather station (a mountain town) shows the forecast temperature for the place, marked ≈.
+- **Calendars for trips:** events in the next 30 days with a location more than 50 miles from home show in **Where you're headed**, the middle of Home's bottom row: the weather there now and the forecast for each day of the stay. The forecast reaches about a week ahead; days past that show what is usual for the date until it does. The next two trips get their days (up to seven each), and later ones are named with their dates. With no calendars, your airport's report is there. Only the place and dates are shown, never the event's title. Online-meeting links are ignored. Each entry is either:
   - a Home Assistant calendar, such as `calendar.personal`. Add your Google accounts under Settings, Devices & services, **Google Calendar** first (once per account), then list each calendar here.
   - a private iCal address. In Google Calendar on the web, open the calendar's Settings, then **Secret address in iCal format**. Anyone with this address can read the calendar, so keep it private. The address in your browser and the embed or share links open a web page and don't work.
 

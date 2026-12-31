@@ -82,13 +82,13 @@ configuration:
     description: Hex colour such as #782f40.
   sports_follow:
     name: Sports you follow
-    description: Exact names as the calendar lists them, such as Football or Men's Basketball. These are highlighted and shown on the home screen.
+    description: Exact names as the calendar lists them, such as Football or Men's Basketball. These are highlighted on the sports screen.
   elsewhere:
     name: Elsewhere
     description: Places to show current weather for, each with a name, latitude and longitude.
   calendars:
     name: Calendars for trips
-    description: Home Assistant calendars (calendar.personal) or private iCal addresses. Events in the next 30 days more than 50 miles away add that place's forecast to Elsewhere. Only the place and dates show.
+    description: Home Assistant calendars (calendar.personal) or private iCal addresses. Events in the next 30 days more than 50 miles away show on Home with that place's weather now and for those days. Only the place and dates show.
   world_clock:
     name: World clock
     description: Extra clocks under the date, each with a name and a time zone such as Europe/London.

@@ -609,8 +609,8 @@ async function flow() {
 
 // ---------- trips from calendars ----------
 // Calendars are Home Assistant calendar entities (calendar.xxx, read through the Supervisor) or private iCal links (https://…ics).
-// Events in the next 30 days with a location more than 50 miles from home become trips on the Elsewhere tile, with that place's
-// forecast for the days of the trip. Only the place and the dates are shown, never the event's title.
+// Events in the next 30 days with a location more than 50 miles from home become trips on Home, with that place's
+// weather now and for the days of the trip. Only the place and the dates are shown, never the event's title.
 function icsEvents(text) {
   const lines = text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/), out = [];
   let ev = null;
@@ -1115,28 +1115,28 @@ async function usualFor(lat, lon, date) {
     return ok.length ? { hi: ok[0].hi, lo: ok[0].lo } : null;
   });
 }
+// The weather at the places picked under Elsewhere.
 async function elsewhere() {
-  const fixed = CFG.elsewhere || [];
-  let tr = []; try { tr = await trips(); } catch (e) { /* the fixed places still show */ }
-  // a trip to a place already listed marks that place; others are added after the fixed ones
-  const places = fixed.map((p) => ({ ...p })), today = new Date().toLocaleDateString('en-CA');
-  for (const t of tr) {
-    if (t.to < today) continue;
-    const same = places.find((p) => milesAndBearing(p.lat, p.lon, t.lat, t.lon).miles < 25);
-    if (same) same.trip = same.trip || { from: t.from, to: t.to };
-    else places.push({ name: t.name, lat: t.lat, lon: t.lon, trip: { from: t.from, to: t.to } });
-  }
-  // the next trip comes first, then your own places, then trips further off, since the tile only has room for three
-  const next = places.filter((p) => p.trip).sort((a, b) => (a.trip.from < b.trip.from ? -1 : 1)), mine = (p) => fixed.some((f) => f.name === p.name && f.lat === p.lat);
-  const order = (p) => (p === next[0] ? 0 : mine(p) ? 1 : 2);
-  places.sort((a, b) => order(a) - order(b) || (a.trip && b.trip ? (a.trip.from < b.trip.from ? -1 : 1) : 0));
-  return Promise.all(places.map(async (p) => {
-    try {
-      const w = await weather(p), last = w.days && w.days.length ? w.days[w.days.length - 1].date : '';
-      if (p.trip && p.trip.from > last) p.trip.usual = await usualFor(p.lat, p.lon, p.trip.from).catch(() => null); // too far off to forecast
-      return { ...w, name: p.name, trip: p.trip || null };
-    } catch (e) { return { name: p.name, trip: p.trip || null, error: String(e.message || e) }; }
+  return Promise.all((CFG.elsewhere || []).map(async (p) => {
+    try { return { ...await weather(p), name: p.name }; } catch (e) { return { name: p.name, error: String(e.message || e) }; }
   }));
+}
+// The trips on the calendars, each with the weather there now and, for every day of the stay, the forecast or, when that is
+// still too far off, what is usual. Home has room for the days of two trips, so later ones have only their name and dates.
+async function tripWeather() {
+  const today = localDay(new Date()), list = (await trips()).filter((t) => t.to >= today);
+  const out = await Promise.all(list.map(async (t, i) => {
+    const trip = { name: t.name, from: t.from, to: t.to, stay: [] };
+    if (i > 1) return trip;
+    try {
+      const w = await weather({ name: t.name, lat: t.lat, lon: t.lon });
+      for (let d = t.from > today ? t.from : today; d <= t.to && trip.stay.length < 7; d = localDay(new Date(Date.parse(d + 'T12:00') + 86400000))) trip.stay.push({ date: d, ...w.days.find((x) => x.date === d) });
+      await Promise.all(trip.stay.map(async (x) => { if (x.hi == null && x.lo == null) { const u = await usualFor(t.lat, t.lon, x.date).catch(() => null); if (u) Object.assign(x, u, { usual: true }); } }));
+      return { ...trip, now: w.now, sky: (w.now && w.now.sky) || (w.days[0] && w.days[0].sky) || null, forecastError: w.forecastError };
+    } catch (e) { return { ...trip, error: String(e.message || e) }; }
+  }));
+  const notes = [...CALS.values()], bad = notes.filter((n) => n.error).length, lost = new Set(notes.flatMap((n) => n.missed || [])).size;
+  return { trips: out, trouble: bad ? `${bad > 1 ? bad + ' calendars' : notes.length > 1 ? 'A calendar' : 'Your calendar'} can't be read.` : lost ? `${lost > 1 ? lost + ' places' : 'A place'} on your calendars couldn't be found.` : null };
 }
 
 // A year of the lake: the national water site keeps only 30 days, so the year comes from Iowa State's archive of the
@@ -1879,7 +1879,7 @@ function demo(name) {
 // ---------- web server ----------
 const SPACE = require('./space.js')({ dataDir: DATA, getJson, home: () => CFG.home, hourly, sites: () => launchSites() });
 const launchSites = () => (Array.isArray(CFG.launchSites) ? CFG.launchSites : ['cape', 'starbase']);
-const FEEDS = { delays, radarloop: loopSource, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips, overview, season, live: liveNow, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
+const FEEDS = { delays, radarloop: loopSource, launches: () => SPACE.launches(), sky: () => SPACE.sky(), imginfo: async () => IMG_INFO, games, flow, climate, wxhist: weatherHistory, weather: () => weather(), metars, tides, lake, lakeyear: lakeYear, sports, planes, moon: async () => moon(), elsewhere, trips: tripWeather, overview, season, live: liveNow, game: () => gameDeep(), alerts, hourly, wxyear: weatherYear, ...Object.fromEntries(Object.keys(LEAGUES).map((k) => ['scores-' + k, () => scores(k)])) };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 
 // ---------- working out what was left blank ----------
@@ -2195,7 +2195,7 @@ http.createServer(async (req, res) => {
       if (name === 'rev') return send(200, JSON.stringify({ rev: REV }));
       if (name === 'game' && LEAGUES[url.searchParams.get('league')]) { try { return send(200, JSON.stringify(await gameDeep(url.searchParams.get('league')))); } catch (e) { return send(200, JSON.stringify({ error: String(e.message || e) })); } }
       if (name.startsWith('settings')) return settingsApi(name, url, req, send);
-      if (name === 'config') return send(200, JSON.stringify({ theme: themeCfg(), startChannel: startChannel(), watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO ? 2 : CFG.adsb.url ? 1 : NET_GAP() }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length + ((CFG.calendars || []).length ? 1 : 0), lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, hasStation: !!(CFG.weatherlink && CFG.weatherlink.apiKey && CFG.weatherlink.apiSecret), rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: hasTeams(), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error, kind: SETUP.kind, who: SETUP.who } }));
+      if (name === 'config') return send(200, JSON.stringify({ theme: themeCfg(), startChannel: startChannel(), watch: { miles: watchCfg().miles, seconds: watchCfg().seconds }, home: CFG.home, adsb: { ringMiles: CFG.adsb.ringMiles, mapMiles: CFG.adsb.mapMiles, planesMiles: planesMiles(), alertSeconds: CFG.adsb.alertSeconds ?? 20, configured: planeSources().length > 0 || DEMO, poll: DEMO ? 2 : CFG.adsb.url ? 1 : NET_GAP() }, rotateSeconds: CFG.rotateSeconds, worldClock: CFG.worldClock || [], homeTide: CFG.homeTideStation, demo: DEMO, us: US, metarMap: CFG.metarMap === 'satellite' ? 'satellite' : 'chart', screens: screensOn(), screenSeconds: CFG.screenSeconds || {}, tideBox: CFG.tideBox, elsewhereCount: (CFG.elsewhere || []).length, hasCalendars: (CFG.calendars || []).length > 0, lakeName: CFG.lake ? CFG.lake.name : null, hasLake: !!(CFG.lake && CFG.lake.gauge), region: regionBox(), hasYear: !!CFG.climateStation, hasStation: !!(CFG.weatherlink && CFG.weatherlink.apiKey && CFG.weatherlink.apiSecret), rev: REV, canEdit: trusted(req), boards: BOARDS().map((k) => [k, LEAGUES[k].name]), hasTeams: hasTeams(), sports: { short: CFG.sportsShortName || 'Sports', color: CFG.sportsColor || '#2f4a6d' }, setup: { done: SETUP.done || DEMO, error: SETUP.error, kind: SETUP.kind, who: SETUP.who } }));
       if (!FEEDS[name]) return send(404, JSON.stringify({ error: 'no such feed' }));
       if (!SETUP.done && !DEMO) return send(200, JSON.stringify({ error: SETUP.error ? 'Setup: ' + SETUP.error : 'Starting up…' }));
       if (DEMO && name !== 'moon') { const d = name === 'lake' && !CFG.lake ? null : demo(name); if (d) return send(200, JSON.stringify(d)); if (name === 'elsewhere') return send(200, JSON.stringify((CFG.elsewhere || []).map((p) => ({ ...demo('weather'), name: p.name })))); }

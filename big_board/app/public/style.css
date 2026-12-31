@@ -251,7 +251,6 @@ body.ticker-on #gear{display:none}
 @keyframes snow{0%{transform:translate(0,0)}25%{transform:translate(var(--a),280px)}50%{transform:translate(var(--b),560px)}75%{transform:translate(var(--c),840px)}100%{transform:translate(0,1120px)}}
 @media (prefers-reduced-motion:reduce){#snow{display:none}#lights .lit{animation:none}}
 body.t-christmas #glass i{background:repeating-linear-gradient(115deg,#e23b3b 0 14px,#fff6ea 14px 28px)}
-body.t-eink .lkv { font-size: 13.5px; } /* its wide figures would touch on the Home lake tile */
 /* Planes list: aircraft type and name after the callsign */
 .pl-type{font-size:25px}body.t-splitflap .pl-type,body.t-sectional .pl-type{font-size:23px}body.t-almanac .pl-type,body.t-eink .pl-type{font-size:20px} /* wider fonts */
 
@@ -286,3 +285,32 @@ body.t-almanac #t-moon .lab{font-size:19px}body.t-almanac .sun-now .num{font-siz
 body.t-eink #t-moon{font-size:19px}body.t-eink .sun-now .num{font-size:36px}body.t-eink .sm-name{font-size:21px}body.t-eink #t-moon .lab{font-size:20px}body.t-eink #t-moon .sm,body.t-eink .sun-year>span,body.t-eink #t-moon .sm .lab{font-size:17px}body.t-almanac #t-moon .sm .lab{font-size:17px}
 body.t-almanac #t-planes .chip.row,body.t-eink #t-planes .chip.row{font-size:18px!important;white-space:nowrap}body.t-almanac #t-planes .chip.row .lab,body.t-eink #t-planes .chip.row .lab{font-size:17px;letter-spacing:.05em}
 #t-moon .sm-tide .lab{letter-spacing:.02em}body.t-almanac #t-moon .sm-tide .lab{font-size:16px}
+
+/* Home's bottom row: places elsewhere, and trips from the calendars */
+.el-list{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-around;gap:6px}
+.el-list>div,.tr-top{display:flex;align-items:center;gap:16px;min-width:0}
+.el-t{flex:none;width:84px;font-size:46px;line-height:.9;white-space:nowrap}.el-t>small.mut{font-size:.55em;vertical-align:.3em}
+.el-t>small.lab{display:block;font-size:14px;line-height:15px;letter-spacing:1px}
+.el-list.big .el-t{width:104px;font-size:60px}
+.el-p{flex:1;min-width:0;display:flex;flex-direction:column;font-size:19px;line-height:23px}
+.el-list.big .el-p{font-size:22px;line-height:27px}
+.el-p>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.el-p b{font-size:25px;line-height:30px;font-weight:600}.el-list.big .el-p b{font-size:28px;line-height:34px}
+.tr-pop{color:var(--acc2)}
+.tr{display:flex;flex-direction:column;gap:8px;min-width:0}
+.tr+.tr{border-top:1px solid var(--line);padding-top:10px}
+.tr-top .el-p{font-size:22px;line-height:27px}
+.tr.one{flex:1;min-height:0}.tr.one .el-t{width:104px;font-size:60px}.tr.one .el-p{font-size:24px;line-height:29px}.tr.one .el-p b{font-size:28px;line-height:34px}
+.tr-sky{flex:none;max-width:190px;font-size:22px;line-height:25px;max-height:50px;overflow:hidden;text-align:right}
+.tr-rows{flex:1;min-height:0;display:flex;flex-direction:column}
+.tr-rows>div{display:flex;align-items:center;gap:10px;flex:0 1 42px;font-size:22px;white-space:nowrap}
+.tr-rows b{flex:none;width:76px;font-weight:600}.tr-rows .num{flex:none;width:46px;font-size:27px;text-align:right}
+.tr-rows .bar{flex:none;width:84px}.tr-rows .num.tr-pop{width:50px;font-size:23px}.tr-rows .cut{flex:1;font-size:20px}
+.tr-cols{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));white-space:nowrap}
+.tr-cols>div{display:flex;flex-direction:column;font-size:18px;line-height:21px}
+.tr-cols .num{font-size:27px;line-height:30px}.tr-cols .num small{font-size:20px}
+.usual .num,.usual .bar{opacity:.6}
+/* the themes with wider letters, and Almanac's figures that hang below the line */
+body.t-eink .tr-cols .num{font-size:21px}body.t-eink .tr-cols .num small{font-size:16px}body.t-splitflap .tr-cols .num{font-size:23px}body.t-splitflap .tr-cols .num small{font-size:17px}
+body.t-eink .el-t{font-size:40px}body.t-eink .el-list.big .el-t,body.t-eink .tr.one .el-t{font-size:48px}body.t-eink .tr-sky{font-size:19px;max-width:130px}body.t-eink .tr-rows b{font-size:20px}
+body.t-almanac .el-t>small.lab{margin-top:7px}body.t-almanac .el-t{font-size:40px}body.t-almanac .el-list.big .el-t,body.t-almanac .tr.one .el-t{font-size:52px}

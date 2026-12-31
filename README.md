@@ -14,7 +14,7 @@ It is built to be read from across a room, and it needs nothing on the TV except
 
 ## What it shows
 
-- **Home:** current conditions with how today compares with every year on record, the 7-day forecast, planes overhead, sunrise, sunset and day length with nautical and astronomical dawn and dusk, moon and tide, weather somewhere else you care about, your team's next games, and a lake gauge or local radar.
+- **Home:** current conditions with how today compares with every year on record, the 7-day forecast, planes overhead, sunrise, sunset and day length with nautical and astronomical dawn and dusk, moon and tide, the weather where your calendar says you're headed, day by day, and at other places you care about.
 - **Planes:** a live map of aircraft around you with altitude, speed and climb or descent. A plane entering your alert ring takes over the screen for 20 seconds with an optional chime.
 - **METARs:** flight category (VFR, MVFR, IFR, LIFR) at about 2,400 US airports, plus your airport's full report decoded.
 - **Delays:** FAA delays and ground stops at the big airports, with the reason and whether it is getting better or worse.
