@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.24
+
+- Snow: the total for the past 7 days stands over its part of each chart, across from the next 7 days. ≈ marks a total that is estimated
+- Snow: the measured depths could be missing when USDA's station service was slow to answer. The board now waits longer for it
+
 ## 0.4.23
 
 - New **Snow** page under Weather, from November through April: the ski areas you pick under Snow in settings, each with the snow on the ground, the last 24 hours and 7 days, and a chart with the past 7 days' snow, a line for now, and 15 days of forecast with your trip's days marked. Beside them are the ski areas with the most snow on the way, and where in the US the most fell this week and the deepest lies

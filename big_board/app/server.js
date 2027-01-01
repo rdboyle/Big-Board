@@ -114,8 +114,8 @@ async function cached(key, ttlSec, fn) {
     throw err;
   }
 }
-async function getJson(url, headers) {
-  const r = await fetch(url, { headers: { ...UA, ...headers }, signal: AbortSignal.timeout(20000) });
+async function getJson(url, headers, ms = 20000) {
+  const r = await fetch(url, { headers: { ...UA, ...headers }, signal: AbortSignal.timeout(ms) });
   if (!r.ok) throw Object.assign(new Error(`${r.status} from ${new URL(url).host}`), { status: r.status });
   return r.json();
 }
@@ -1878,7 +1878,7 @@ function demo(name) {
 
 // ---------- web server ----------
 const SPACE = require('./space.js')({ dataDir: DATA, getJson, home: () => CFG.home, hourly, sites: () => launchSites() });
-const SNOW = require('./snow.js')({ dataDir: DATA, getJson, getText: async (u) => (await getBuf(u)).buf.toString('utf8'), cached, milesAndBearing, picked: () => CFG.snowTrips || [], watched: () => CFG.snowWatch || [], localDay });
+const SNOW = require('./snow.js')({ dataDir: DATA, getJson: (u) => getJson(u, {}, 90000), /* USDA can take 40 seconds over every station */ getText: async (u) => (await getBuf(u)).buf.toString('utf8'), cached, milesAndBearing, picked: () => CFG.snowTrips || [], watched: () => CFG.snowWatch || [], localDay });
 // The Snow page is up from November through April, and before a dated trip outside those months, once a place is picked.
 const snowSeason = () => { const T = CFG.snowTrips || [], m = new Date().getMonth(), today = localDay(new Date()), soon = localDay(new Date(Date.now() + 30 * 86400000)); return (T.length > 0 || (CFG.snowWatch || []).length > 0) && (m >= 10 || m <= 3 || T.some((t) => t.from && t.from <= soon && (t.to || t.from) >= today)); };
 const rev = () => REV + (snowSeason() ? 1 : 0) + (SNOW.second() ? 2 : 0); // a board left on reloads itself at the start or end of the season, and when a trip's end changes the pages
