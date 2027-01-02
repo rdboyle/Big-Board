@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.25
+
+- With a second lake, the week's chart on the Water page starts both lakes from the same point, on a tighter scale, so you can see how far each has moved since. The total is at the end of each line, and hours the second lake missed are bridged with dots
+- The year's lake chart shows the second lake's level now as well, with how many feet apart the two are
+- Fixed: in a week when the lake fell, the daily bars ran down over the lines below them
+
 ## 0.4.24
 
 - Snow: the total for the past 7 days stands over its part of each chart, across from the next 7 days. ≈ marks a total that is estimated
